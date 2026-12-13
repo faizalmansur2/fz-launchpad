@@ -76,6 +76,14 @@
       "mark": "PS3"
     },
     {
+      "id": "fz-command-dominion",
+      "name": "FZ Command Dominion",
+      "description": "Kingdom-building RTS: hold land, harvest wood, iron and money, build defences and walls.",
+      "category": "Games",
+      "repo": "fz-command-dominion",
+      "mark": "FCD"
+    },
+    {
       "id": "fz-command",
       "name": "FZ Command",
       "description": "Browser RTS skirmish game.",
