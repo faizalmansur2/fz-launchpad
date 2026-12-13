@@ -2,8 +2,13 @@
   "updated": "2026-12-13",
   "githubUser": "faizalmansur2",
   "note": "Public file. Keep work or confidential items out of here; import them locally from the Launchpad page instead.",
-  "categories": ["Work", "Tools", "Personal", "Games", "Learning"],
-
+  "categories": [
+    "Work",
+    "Tools",
+    "Personal",
+    "Games",
+    "Learning"
+  ],
   "links": [
     {
       "id": "fpl-desk",
@@ -19,7 +24,8 @@
       "description": "Cut & sew T-shirt mockups: front, back and sleeve panels on template photos.",
       "category": "Personal",
       "repo": "fz-shirt-studio",
-      "artifact": "https://claude.ai/artifact/H24XRr582BWfREqdvLBqcA"
+      "artifact": "https://claude.ai/artifact/H24XRr582BWfREqdvLBqcA",
+      "mark": "TEE"
     },
     {
       "id": "eplan-drawing-reader",
@@ -42,35 +48,40 @@
       "name": "FZ Area 3D",
       "description": "3D view of an area from an address, with radius and circle/rectangle cut-out.",
       "category": "Tools",
-      "repo": "FZ-Area-3D"
+      "repo": "FZ-Area-3D",
+      "mark": "3D"
     },
     {
       "id": "fz-video-extractor",
       "name": "FZ Video Extractor",
       "description": "Frame extraction and audio-to-text for explainer videos.",
       "category": "Tools",
-      "repo": "FZ-Video-Extractor"
+      "repo": "FZ-Video-Extractor",
+      "mark": "VX"
     },
     {
       "id": "fz-space-planner",
       "name": "FZ Space Planner",
       "description": "Floor planning for home and industrial layouts.",
       "category": "Tools",
-      "artifact": "https://claude.ai/artifact/GHnHb6c9tHf7suZENAzcym"
+      "artifact": "https://claude.ai/artifact/GHnHb6c9tHf7suZENAzcym",
+      "mark": "PLN"
     },
     {
       "id": "fz-photoscan-3d",
       "name": "FZ PhotoScan 3D",
       "description": "Photos to 3D: cross-photo markers, scale bar and mesh export.",
       "category": "Tools",
-      "artifact": "https://claude.ai/artifact/KmjdAnepPh59DCTAnPivFX"
+      "artifact": "https://claude.ai/artifact/KmjdAnepPh59DCTAnPivFX",
+      "mark": "PS3"
     },
     {
       "id": "fz-command",
       "name": "FZ Command",
       "description": "Browser RTS skirmish game.",
       "category": "Games",
-      "artifact": "https://claude.ai/artifact/E6VkEptR6zhPwCqPdWiLXU"
+      "artifact": "https://claude.ai/artifact/E6VkEptR6zhPwCqPdWiLXU",
+      "mark": "RTS"
     },
     {
       "id": "cyber-quest",
@@ -91,15 +102,30 @@
       "name": "How CORS blocks requests",
       "description": "Animated explainer.",
       "category": "Learning",
-      "artifact": "https://claude.ai/artifact/KTg3cRZSckQxDANMRmezkc"
+      "artifact": "https://claude.ai/artifact/KTg3cRZSckQxDANMRmezkc",
+      "mark": "CORS"
     }
   ],
-
   "repoFallback": [
-    { "name": "fpl-desk", "pages": true },
-    { "name": "fz-shirt-studio", "pages": true },
-    { "name": "eplan-drawing-reader", "pages": true },
-    { "name": "FZ-Area-3D", "pages": true },
-    { "name": "FZ-Video-Extractor", "pages": true }
+    {
+      "name": "fpl-desk",
+      "pages": true
+    },
+    {
+      "name": "fz-shirt-studio",
+      "pages": true
+    },
+    {
+      "name": "eplan-drawing-reader",
+      "pages": true
+    },
+    {
+      "name": "FZ-Area-3D",
+      "pages": true
+    },
+    {
+      "name": "FZ-Video-Extractor",
+      "pages": true
+    }
   ]
 }
