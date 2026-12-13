@@ -219,6 +219,7 @@
   .toast.show { opacity: 1; transform: translate(-50%, 0); transition: opacity .4s var(--eq), transform .4s var(--eq); }
   .toast i { width: 26px; height: 26px; border-radius: 13px; background: var(--lime); display: grid; place-items: center; }
 
+  #appVersion { position: fixed; top: 4px; right: 10px; z-index: 96; font: 500 10px/1 var(--sans); letter-spacing: .3px; color: var(--ink-40); pointer-events: none; user-select: none; }
   @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } .side { position: relative; top: 0; } }
   @media (max-width: 560px) { .wrap { padding: 18px 14px 48px; } .clock, .hide-sm { display: none; } .grid { grid-template-columns: 1fr; }
     .num i { font-size: 56px; letter-spacing: -2.6px; } .btn-ink.top .lbl { display: none; } .btn-ink.top { padding: 0; width: 44px; justify-content: center; } }
@@ -226,6 +227,8 @@
 </style>
 </head>
 <body>
+<!-- app version: bump with every release -->
+<div id="appVersion" aria-label="Version">v5</div>
 <div class="fog"></div>
 <canvas id="grain" width="480" height="270" aria-hidden="true"></canvas>
 
