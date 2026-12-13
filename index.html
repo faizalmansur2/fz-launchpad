@@ -139,6 +139,21 @@
   .status { font-size: 12px; color: var(--ink-45); min-height: 16px; margin: 10px 4px 0; }
   .status.warn { color: var(--amber); }
 
+  /* folder strip (HTML tab) */
+  .fbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 4px; }
+  .fchip { height: 40px; padding: 0 6px 0 14px; border-radius: 20px; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); }
+  .fchip svg { width: 16px; height: 16px; color: var(--lime); }
+  .fchip.off svg { color: var(--ink-40); }
+  .fchip .fl:hover { color: var(--lime); }
+  .fchip .n { font: 400 12px var(--mono); color: var(--ink-45); }
+  .fchip .fx { width: 28px; height: 28px; border-radius: 14px; color: var(--ink-40); font-size: 18px; line-height: 1; }
+  .fchip .fx:hover { background: var(--ink-10); color: var(--ink); }
+  .fa-allow { height: 28px; padding: 0 10px; border-radius: 14px; background: var(--lime); color: var(--screen); font-size: 12px; font-weight: 500; }
+  .fadd { padding: 0 14px; background: var(--ink-06); color: var(--ink-60); transition: background-color .2s var(--eq), color .2s var(--eq); }
+  .fadd:hover:not([disabled]) { background: var(--ink-12); color: var(--ink); }
+  .fadd[disabled] { opacity: .4; cursor: default; }
+  .fadd svg { color: currentColor; }
+
   /* list */
   .sec { display: flex; align-items: baseline; gap: 10px; margin: 24px 4px 12px; }
   .sec .n { font: 400 12px var(--mono); color: var(--ink-35); }
@@ -228,7 +243,7 @@
 </head>
 <body>
 <!-- app version: bump with every release -->
-<div id="appVersion" aria-label="Version">v6</div>
+<div id="appVersion" aria-label="Version">v7</div>
 <div class="fog"></div>
 <canvas id="grain" width="480" height="270" aria-hidden="true"></canvas>
 
@@ -375,7 +390,8 @@
   const inFrame = (() => { try { return window.top !== window.self; } catch { return true; } })();
   const canPickFolder = 'showDirectoryPicker' in window && !inFrame;
   let stored = []; // HTML files copied into this browser: { key, name, modified, size }
-  let folder = { handle: null, name: '', files: [], state: canPickFolder ? 'none' : 'unsupported' }; // none | need-permission | ready | unsupported
+  const MAX_FOLDERS = 5;
+  let folders = []; // up to 5 per browser: { id, handle, name, label, files, state: 'need-permission' | 'ready' | 'error' }
   let source = 'all', cat = 'All', query = '', showHidden = false, showAllVersions = false;
   let animateList = true, lastTotal = null;
 
@@ -428,29 +444,60 @@
     }
   }
 
-  // ---------- HTML folder (Chrome / Edge): files are read on this PC, never uploaded ----------
-  async function initFolder() {
+  // ---------- HTML folders (Chrome / Edge, up to 5 per browser): files are read on this PC, never uploaded ----------
+  const saveFolders = () => idb.set('folders', folders.map(f => ({ id: f.id, handle: f.handle, label: f.label })));
+  async function initFolders() {
     if (!canPickFolder) return;
     try {
-      const h = await idb.get('folder'); if (!h) return;
-      folder.handle = h; folder.name = h.name;
-      if ((await h.queryPermission({ mode: 'read' })) === 'granted') await scanFolder(); else folder.state = 'need-permission';
-    } catch { folder.state = 'none'; }
+      let saved = await idb.get('folders');
+      if (!saved) { const old = await idb.get('folder'); saved = old ? [{ id: 'f1', handle: old, label: old.name }] : []; } // from v5 and earlier
+      folders = saved.slice(0, MAX_FOLDERS).map(x => ({ ...x, name: x.handle.name, files: [], state: 'need-permission' }));
+      for (const f of folders) { try { if ((await f.handle.queryPermission({ mode: 'read' })) === 'granted') await scanFolder(f); } catch { f.state = 'error'; } }
+    } catch { folders = []; }
   }
-  async function chooseFolder() {
-    if (!canPickFolder) { toast('Choosing a folder needs Chrome or Edge'); return; }
+  async function addFolder() {
+    if (!canPickFolder) { pickFiles(); return; }
+    if (folders.length >= MAX_FOLDERS) { toast(`Up to ${MAX_FOLDERS} folders. Remove one first.`); return; }
     try {
       const h = await window.showDirectoryPicker({ id: 'fz-launchpad-html', mode: 'read' });
-      folder.handle = h; folder.name = h.name; await idb.set('folder', h);
-      await scanFolder(); source = 'html'; cat = 'All'; animateList = true; render();
-      toast(`${folder.files.length} HTML file${folder.files.length === 1 ? '' : 's'} found in ${h.name}`);
+      for (const f of folders) if (await f.handle.isSameEntry(h)) { toast(`${h.name} is already on the list`); return; }
+      const f = { id: 'f' + Date.now().toString(36), handle: h, name: h.name, label: h.name, files: [], state: 'need-permission' };
+      folders.push(f); await saveFolders(); await scanFolder(f);
+      source = 'html'; cat = 'All'; animateList = true; setStatus(''); render();
+      toast(`${f.files.length} HTML file${f.files.length === 1 ? '' : 's'} found in ${h.name}`);
     } catch (e) {
       const why = e && e.name;
-      if (why === 'AbortError') setStatus('No folder was opened. If Chrome/Edge said it can\'t open that folder (Desktop, Downloads or Documents themselves are blocked), choose a subfolder such as Documents\\FZ HTML, or use “Add HTML files”.', true);
+      if (why === 'AbortError') setStatus('No folder was added. If Chrome/Edge said it can\'t open that folder (Desktop, Downloads or Documents themselves are blocked), choose a subfolder such as Documents\\FZ HTML, or use “Add HTML files”.', true);
       else if (why === 'SecurityError' || why === 'NotAllowedError') setStatus('Your browser blocked folder access on this page (company policy or a Teams tab). Use “Add HTML files” instead.', true);
       else setStatus(`Could not open that folder (${why || 'unknown error'}). Use “Add HTML files” instead.`, true);
       source = 'html'; render();
     }
+  }
+  async function reconnectFolder(id) {
+    const f = folders.find(x => x.id === id); if (!f) return;
+    try { if ((await f.handle.requestPermission({ mode: 'read' })) === 'granted') { await scanFolder(f); animateList = true; render(); } }
+    catch { f.state = 'error'; toast(`Could not open ${f.label}. It may have been moved or renamed. Remove it and add it again.`); render(); }
+  }
+  async function removeFolder(id) {
+    const f = folders.find(x => x.id === id); if (!f) return;
+    if (!confirm(`Stop listing “${f.label}”? Your files are not touched.`)) return;
+    folders = folders.filter(x => x !== f); await saveFolders(); animateList = true; render(); toast(`Removed ${f.label}`);
+  }
+  async function renameFolder(id) {
+    const f = folders.find(x => x.id === id); if (!f) return;
+    const v = prompt('Name for this folder (e.g. Work PC, Home laptop):', f.label); if (!v || !v.trim()) return;
+    f.label = v.trim().slice(0, 40); await saveFolders(); render();
+  }
+  async function scanFolder(f) {
+    const files = [];
+    async function walk(dir, path, depth) {
+      for await (const [name, h] of dir.entries()) {
+        if (files.length >= 500) return;
+        if (h.kind === 'directory') { if (depth < 3 && !name.startsWith('.') && name !== 'node_modules') await walk(h, path + name + '/', depth + 1); }
+        else if (/\.html?$/i.test(name)) { let m = 0; try { m = (await h.getFile()).lastModified; } catch {} files.push({ handle: h, name, path: path + name, modified: m || Date.now() }); }
+      }
+    }
+    try { await walk(f.handle, '', 0); f.files = files; f.state = 'ready'; } catch { f.files = []; f.state = 'error'; }
   }
   // fallback that works in every browser and inside Teams: copy the chosen HTML files into this browser
   function pickFiles() { $('#htmlIn').click(); }
@@ -465,31 +512,17 @@
     source = 'html'; cat = 'All'; animateList = true; setStatus(fail ? `${fail} file${fail === 1 ? '' : 's'} could not be saved (browser storage full?)` : '', !!fail); render();
     toast(ok ? `Added ${ok} HTML file${ok === 1 ? '' : 's'}` : 'No HTML files in that selection');
   }
-  async function reconnectFolder() {
-    try { if ((await folder.handle.requestPermission({ mode: 'read' })) === 'granted') { await scanFolder(); animateList = true; render(); } }
-    catch { toast('Could not open that folder'); }
-  }
-  async function scanFolder() {
-    const files = [];
-    async function walk(dir, path, depth) {
-      for await (const [name, h] of dir.entries()) {
-        if (files.length >= 500) return;
-        if (h.kind === 'directory') { if (depth < 3 && !name.startsWith('.') && name !== 'node_modules') await walk(h, path + name + '/', depth + 1); }
-        else if (/\.html?$/i.test(name)) { let m = 0; try { m = (await h.getFile()).lastModified; } catch {} files.push({ handle: h, name, path: path + name, modified: m || Date.now() }); }
-      }
-    }
-    await walk(folder.handle, '', 0);
-    folder.files = files; folder.state = 'ready';
-  }
   async function openHtml(id) {
-    const f = id.startsWith('stored:') ? { stored: true } : folder.files.find(x => 'file:' + x.path === id); if (!f) return;
+    let f = id.startsWith('stored:') ? { stored: true } : null;
+    if (!f) for (const fo of folders) { f = fo.files.find(x => `file:${fo.id}/${x.path}` === id); if (f) break; }
+    if (!f) return;
     const w = window.open('', '_blank');
     try {
       const file = f.stored ? (await idb.getFile(id)).blob : await f.handle.getFile();
       const url = URL.createObjectURL(new Blob([await file.arrayBuffer()], { type: 'text/html' }));
       if (w) w.location = url; else window.open(url, '_blank');
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch { if (w) w.close(); toast('Could not open that file. Choose the folder again.'); }
+    } catch { if (w) w.close(); toast('Could not open that file. It may have been moved; reconnect or re-add its folder.'); }
   }
 
   // ---------- items ----------
@@ -520,9 +553,10 @@
     for (const a of local.added || []) items.push({ ...a, origin: 'local' });
     // HTML files: every copy on this PC (folder) and in this browser (added), grouped per app; only the newest shows
     const htmlFiles = [];
-    if (folder.state === 'ready') for (const f of folder.files) htmlFiles.push({ fileId: 'file:' + f.path, file: f.name, where: f.path, modified: f.modified });
-    for (const f of stored) if (!(folder.state === 'ready' && folder.files.some(x => x.name === f.name && x.modified === f.modified)))
-      htmlFiles.push({ fileId: f.key, file: f.name, where: 'Saved in this browser', modified: f.modified || Date.now(), storedFile: true });
+    for (const fo of folders) if (fo.state === 'ready') for (const f of fo.files)
+      htmlFiles.push({ fileId: `file:${fo.id}/${f.path}`, file: f.name, where: `${fo.label} › ${f.path}`, cat: fo.label, modified: f.modified });
+    for (const f of stored) if (!folders.some(fo => fo.state === 'ready' && fo.files.some(x => x.name === f.name && x.modified === f.modified)))
+      htmlFiles.push({ fileId: f.key, file: f.name, where: 'Saved in this browser', cat: 'Added files', modified: f.modified || Date.now(), storedFile: true });
     const groups = new Map();
     for (const f of htmlFiles) { const v = parseVersion(f.file); const g = groups.get(v.key) || { base: v.base, list: [] }; g.list.push({ ...f, v }); groups.set(v.key, g); }
     for (const [key, g] of groups) {
@@ -531,7 +565,7 @@
       shown.forEach((f, k) => items.push({
         id: showAllVersions && k ? 'html:' + key + '|' + f.fileId : 'html:' + key,
         fileId: f.fileId, name: g.base, verLabel: f.v.label, older: k === 0 ? g.list.length - 1 : 0, isOld: k > 0,
-        description: '', category: 'HTML files', path: f.where, pushed: new Date(f.modified).toISOString(), origin: 'folder', storedFile: !!f.storedFile }));
+        description: '', category: f.cat, path: f.where, pushed: new Date(f.modified).toISOString(), origin: 'folder', storedFile: !!f.storedFile }));
     }
     return items.map(it => {
       const e = local.edits[it.id], m = e ? { ...it, ...e } : it;
@@ -575,7 +609,7 @@
     placePill();
 
     // the rolling total
-    $('#totalLabel').textContent = { all: "Everything I've built", github: 'On GitHub', claude: 'Claude artifacts', html: 'HTML files on this PC' }[source];
+    $('#totalLabel').textContent = { all: "Everything I've built", github: 'On GitHub', claude: 'Claude artifacts', html: 'HTML files on this device' }[source];
     rollTotal(inSource.length, { all: 'items', github: 'repos', claude: 'artifacts', html: 'files' }[source]);
     $('#chip').textContent = `+${inSource.filter(i => i.pushed && Date.now() - new Date(i.pushed) < 7 * 864e5).length} this week`;
 
@@ -611,8 +645,8 @@
     const sortFn = (a, b) => (b.pushed || '').localeCompare(a.pushed || '') || a.name.localeCompare(b.name);
     let html = '', idx = 0;
     const sec = (t, list) => `<div class="sec"><span class="cap">${esc(t)}</span><span class="n">${String(list.length).padStart(2, '0')}</span></div><div class="grid">${list.map(i => card(i, idx++)).join('')}</div>`;
-    const needFolder = source === 'html' && folder.state !== 'ready' && !stored.length;
-    if (needFolder) html += folderPrompt();
+    const needFolder = source === 'html' && !folders.length && !stored.length;
+    if (needFolder) html += folderPrompt(); else if (source === 'html') html += folderBar();
     if (!shown.length) {
       if (!needFolder) html += `<div class="empty gls rise"><b>Nothing here${q ? ` for “${esc(query)}”` : ''}</b>Try another tab or clear the search.<br><button class="btn-ink" id="clearFilters">Clear search and filters</button></div>`;
     } else {
@@ -630,16 +664,26 @@
 
     const hc = all.filter(i => i.isHidden).length;
     $('#toggleHiddenBtn').textContent = showHidden ? 'Hide hidden items' : `Show hidden items${hc ? ` (${hc})` : ''}`;
-    $('#folderMenuBtn').textContent = folder.state === 'ready' ? `HTML folder: ${folder.name} (change…)` : 'Choose HTML folder…';
+    $('#folderMenuBtn').textContent = `Add HTML folder… (${folders.length} of ${MAX_FOLDERS})`;
     $('#folderMenuBtn').hidden = !canPickFolder;
     $('#versionsBtn').textContent = showAllVersions ? 'Show latest HTML versions only' : 'Show older HTML versions';
   }
 
   function folderPrompt() {
-    const addBtn = `<button class="btn-ink" id="pickFiles" style="background:var(--ink-12);color:var(--ink)">${ICON.plus}Add HTML files</button>`;
-    if (!canPickFolder) return `<div class="empty gls rise"><b>Add your HTML files</b>${inFrame ? 'Inside Teams the page can\'t read a folder on your PC.' : 'This browser can\'t read a folder on your PC.'} Add the files instead: they are copied into this browser and stay on this PC.<br>${addBtn.replace('background:var(--ink-12);color:var(--ink)', '')}</div>`;
-    if (folder.state === 'need-permission') return `<div class="empty gls rise"><b>Reconnect “${esc(folder.name)}”</b>Your browser asks once per visit before the Launchpad can read that folder again.<br><button class="btn-ink" id="reconnect">${ICON.folder}Allow access</button> ${addBtn}</div>`;
-    return `<div class="empty gls rise"><b>Show your HTML files here</b>Choose the folder where you keep the HTML files Claude made for you (a subfolder, not Desktop, Downloads or Documents itself), or add files one by one. They stay on this PC; nothing is uploaded.<br><button class="btn-ink" id="pickFolder">${ICON.folder}Choose folder</button> ${addBtn}</div>`;
+    const addBtn = `<button class="btn-ink" data-fa="files" style="background:var(--ink-12);color:var(--ink)">${ICON.plus}Add HTML files</button>`;
+    if (!canPickFolder) return `<div class="empty gls rise"><b>Add your HTML files</b>${inFrame ? 'Inside Teams the page can\'t read a folder on your PC.' : 'This browser can\'t read a folder on this device.'} Add the files instead: they are copied into this browser and stay on this device.<br>${addBtn.replace('background:var(--ink-12);color:var(--ink)', '')}</div>`;
+    return `<div class="empty gls rise"><b>Show your HTML files here</b>Add up to ${MAX_FOLDERS} folders where you keep HTML files (a subfolder, not Desktop, Downloads or Documents itself), or add files one by one. They stay on this device; nothing is uploaded.<br><button class="btn-ink" data-fa="add">${ICON.folder}Add folder</button> ${addBtn}</div>`;
+  }
+  // the HTML tab's folder strip: each folder with its file count or "Allow access", rename and remove
+  function folderBar() {
+    const chips = folders.map(f => {
+      const st = f.state === 'ready' ? `<span class="n">${f.files.length}</span>`
+        : f.state === 'error' ? '<span class="n" style="color:var(--amber)">not found</span>'
+        : `<button class="fa-allow" data-fa="allow" data-id="${f.id}">Allow access</button>`;
+      return `<span class="fchip gls${f.state === 'ready' ? '' : ' off'}" title="${esc(f.name)}">${ICON.folder}<button class="fl" data-fa="rename" data-id="${f.id}" title="Rename">${esc(f.label)}</button>${st}<button class="fx" data-fa="remove" data-id="${f.id}" aria-label="Remove ${esc(f.label)}" title="Remove">×</button></span>`;
+    }).join('');
+    const add = canPickFolder ? `<button class="fchip fadd" data-fa="add"${folders.length >= MAX_FOLDERS ? ' disabled title="Up to 5 folders"' : ''}>${ICON.plus}Folder <span class="n">${folders.length}/${MAX_FOLDERS}</span></button>` : '';
+    return `<div class="fbar">${chips}${add}<button class="fchip fadd" data-fa="files">${ICON.plus}Files${stored.length ? ` <span class="n">${stored.length}</span>` : ''}</button></div>`;
   }
 
   function card(i, n) {
@@ -768,9 +812,13 @@
   $('#latest').addEventListener('click', e => { const f = e.currentTarget.dataset.file; if (f) { e.preventDefault(); openHtml(f); } });
   $('#list').addEventListener('click', e => {
     if (e.target.closest('#clearFilters')) { query = ''; $('#q').value = ''; cat = 'All'; source = 'all'; animateList = true; render(); return; }
-    if (e.target.closest('#pickFolder')) { chooseFolder(); return; }
-    if (e.target.closest('#reconnect')) { reconnectFolder(); return; }
-    if (e.target.closest('#pickFiles')) { pickFiles(); return; }
+    const fa = e.target.closest('[data-fa]');
+    if (fa) {
+      const id = fa.dataset.id, act = fa.dataset.fa;
+      if (act === 'add') addFolder(); else if (act === 'files') pickFiles(); else if (act === 'allow') reconnectFolder(id);
+      else if (act === 'remove') removeFolder(id); else if (act === 'rename') renameFolder(id);
+      return;
+    }
     const b = e.target.closest('[data-act]'); if (!b) return;
     const id = b.closest('.item').dataset.id;
     if (b.dataset.act === 'file') { const it = buildItems().find(x => x.id === id); if (it) openHtml(it.fileId); }
@@ -791,7 +839,7 @@
   document.addEventListener('click', e => { if (!e.target.closest('.menu')) closeMenu(); });
   menuPop.addEventListener('click', async e => {
     const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return; closeMenu();
-    if (act === 'folder') { if (canPickFolder) chooseFolder(); else pickFiles(); }
+    if (act === 'folder') addFolder();
     if (act === 'files') pickFiles();
     if (act === 'refresh') { setStatus('Checking GitHub…'); await loadRepos(true); if (repoSource === 'live') { setStatus(''); toast('GitHub list refreshed'); } render(); }
     if (act === 'versions') { showAllVersions = !showAllVersions; source = 'html'; animateList = true; render(); }
@@ -816,7 +864,7 @@
   // ---------- start ----------
   (async () => {
     await loadConfig();
-    await initFolder();
+    await initFolders();
     try { stored = await idb.listFiles(); } catch {}
     render();
     await loadRepos(false);
