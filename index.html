@@ -154,6 +154,13 @@
   .fadd[disabled] { opacity: .4; cursor: default; }
   .fadd svg { color: currentColor; }
 
+  .glist { display: grid; gap: 4px; max-height: 50vh; overflow: auto; margin: 0 -6px; }
+  .grow { height: 48px; padding: 0 14px; border-radius: 24px; display: flex; align-items: center; gap: 10px; text-align: left; color: var(--screen); font-size: 15px; }
+  .grow:hover { background: rgba(10,12,11,.08); }
+  .grow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .grow em { font-style: normal; font-size: 12px; color: rgba(10,12,11,.5); }
+  .ghint { padding: 14px; font-size: 14px; color: rgba(10,12,11,.6); }
+
   /* list */
   .sec { display: flex; align-items: baseline; gap: 10px; margin: 24px 4px 12px; }
   .sec .n { font: 400 12px var(--mono); color: var(--ink-35); }
@@ -243,7 +250,7 @@
 </head>
 <body>
 <!-- app version: bump with every release -->
-<div id="appVersion" aria-label="Version">v7</div>
+<div id="appVersion" aria-label="Version">v8</div>
 <div class="fog"></div>
 <canvas id="grain" width="480" height="270" aria-hidden="true"></canvas>
 
@@ -342,6 +349,16 @@
   </form>
 </dialog>
 
+<dialog id="dlgDrive">
+  <form method="dialog">
+    <div class="grab"></div>
+    <div class="sheet-head"><h3>Choose a Drive folder</h3>
+      <button type="submit" class="x" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <label>Search <input type="text" id="gq" placeholder="e.g. FZ HTML" autocomplete="off"></label>
+    <div id="glist" class="glist"></div>
+  </form>
+</dialog>
+
 <input type="file" id="fileIn" accept=".json,application/json" hidden>
 <input type="file" id="htmlIn" accept=".html,.htm,text/html" multiple hidden>
 <div class="toast" id="toast" role="status"><i><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0a0c0b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></i><span id="toastText"></span></div>
@@ -390,6 +407,11 @@
   const inFrame = (() => { try { return window.top !== window.self; } catch { return true; } })();
   const canPickFolder = 'showDirectoryPicker' in window && !inFrame;
   let stored = []; // HTML files copied into this browser: { key, name, modified, size }
+  // Google Drive: one folder, read-only, signed in with Google (token kept for this browser session only)
+  const GDRIVE_CLIENT_ID = '589535378513-edin4den321m1cq6od3lt70p0innrj4d.apps.googleusercontent.com';
+  const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+  const GDRIVE_KEY = 'fz-launchpad-gdrive-v1';
+  let drive = Object.assign({ folderId: '', folderName: '', files: [], state: 'off', token: '', exp: 0 }, store.get(GDRIVE_KEY, {}), { files: [], state: 'off' });
   const MAX_FOLDERS = 5;
   let folders = []; // up to 5 per browser: { id, handle, name, label, files, state: 'need-permission' | 'ready' | 'error' }
   let source = 'all', cat = 'All', query = '', showHidden = false, showAllVersions = false;
@@ -512,7 +534,93 @@
     source = 'html'; cat = 'All'; animateList = true; setStatus(fail ? `${fail} file${fail === 1 ? '' : 's'} could not be saved (browser storage full?)` : '', !!fail); render();
     toast(ok ? `Added ${ok} HTML file${ok === 1 ? '' : 's'}` : 'No HTML files in that selection');
   }
+  // ---------- Google Drive ----------
+  const saveDrive = () => store.set(GDRIVE_KEY, { folderId: drive.folderId, folderName: drive.folderName });
+  let gisLoading = null, tokenClient = null;
+  function loadGis() {
+    if (window.google?.accounts?.oauth2) return Promise.resolve();
+    return gisLoading || (gisLoading = new Promise((res, rej) => {
+      const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+      sc.onload = () => res(); sc.onerror = () => { gisLoading = null; rej(new Error('Google sign-in could not load (blocked on this network?)')); };
+      document.head.appendChild(sc);
+    }));
+  }
+  function initDrive() {
+    try { const t = JSON.parse(sessionStorage.getItem(GDRIVE_KEY + '-token') || 'null'); if (t && t.exp > Date.now() + 60000) { drive.token = t.token; drive.exp = t.exp; } } catch {}
+    if (!drive.folderId) { drive.state = 'off'; return; }
+    drive.state = drive.token ? 'loading' : 'signin';
+    if (drive.token) driveScan();
+  }
+  async function driveSignIn(then) {
+    try {
+      await loadGis();
+      tokenClient = tokenClient || google.accounts.oauth2.initTokenClient({ client_id: GDRIVE_CLIENT_ID, scope: GDRIVE_SCOPE, callback: () => {} });
+      tokenClient.callback = r => {
+        if (r.error) { toast('Google sign-in was cancelled'); return; }
+        drive.token = r.access_token; drive.exp = Date.now() + (r.expires_in || 3600) * 1000;
+        try { sessionStorage.setItem(GDRIVE_KEY + '-token', JSON.stringify({ token: drive.token, exp: drive.exp })); } catch {}
+        then ? then() : driveScan();
+      };
+      tokenClient.requestAccessToken({ prompt: '' });
+    } catch (e) { setStatus(e.message, true); }
+  }
+  async function gapi(path) {
+    if (!drive.token || drive.exp < Date.now()) { drive.state = 'signin'; render(); throw new Error('signin'); }
+    const r = await fetch('https://www.googleapis.com/drive/v3/' + path, { headers: { Authorization: 'Bearer ' + drive.token } });
+    if (r.status === 401) { drive.token = ''; drive.state = 'signin'; render(); throw new Error('signin'); }
+    if (!r.ok) throw new Error('Google Drive returned ' + r.status);
+    return r;
+  }
+  async function driveScan() {
+    if (!drive.folderId) return;
+    drive.state = 'loading'; render();
+    try {
+      const files = [];
+      async function walk(id, path, depth) {
+        let page = '';
+        do {
+          const q = encodeURIComponent(`'${id}' in parents and trashed = false`);
+          const d = await (await gapi(`files?q=${q}&fields=nextPageToken,files(id,name,mimeType,modifiedTime)&pageSize=200${page ? '&pageToken=' + page : ''}`)).json();
+          for (const f of d.files || []) {
+            if (f.mimeType === 'application/vnd.google-apps.folder') { if (depth < 3) await walk(f.id, path + f.name + '/', depth + 1); }
+            else if (/\.html?$/i.test(f.name) && files.length < 500) files.push({ id: f.id, name: f.name, path: path + f.name, modified: Date.parse(f.modifiedTime) || Date.now() });
+          }
+          page = d.nextPageToken || '';
+        } while (page);
+      }
+      await walk(drive.folderId, '', 0);
+      drive.files = files; drive.state = 'ready'; render();
+    } catch (e) { if (e.message !== 'signin') { drive.state = 'error'; setStatus(`Google Drive: ${e.message}`, true); render(); } }
+  }
+  // folder chooser: search your Drive folders by name, pick one
+  async function drivePickFolder() {
+    if (!drive.token || drive.exp < Date.now()) { driveSignIn(drivePickFolder); return; }
+    const dlg = $('#dlgDrive'); $('#gq').value = ''; $('#glist').innerHTML = '<p class="ghint">Loading your folders…</p>';
+    if (!dlg.open) dlg.showModal();
+    driveListFolders('');
+  }
+  let gTimer = 0;
+  async function driveListFolders(term) {
+    const q = encodeURIComponent(`mimeType = 'application/vnd.google-apps.folder' and trashed = false${term ? ` and name contains '${term.replace(/['\\]/g, '\\$&')}'` : ''}`);
+    try {
+      const d = await (await gapi(`files?q=${q}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=40`)).json();
+      $('#glist').innerHTML = (d.files || []).length
+        ? d.files.map(f => `<button type="button" class="grow" data-gid="${esc(f.id)}" data-gname="${esc(f.name)}">${ICON.folder}<span>${esc(f.name)}</span><em>${ago(f.modifiedTime)}</em></button>`).join('')
+        : '<p class="ghint">No folders match. Create one in Google Drive (e.g. “FZ HTML”) first.</p>';
+    } catch (e) { $('#glist').innerHTML = `<p class="ghint">${e.message === 'signin' ? 'Signed out. Close this and sign in again.' : esc(e.message)}</p>`; }
+  }
+
   async function openHtml(id) {
+    if (id.startsWith('gdrive:')) {
+      const w = window.open('', '_blank');
+      try {
+        const blob = await (await gapi(`files/${id.slice(7)}?alt=media`)).blob();
+        const url = URL.createObjectURL(new Blob([blob], { type: 'text/html' }));
+        if (w) w.location = url; else window.open(url, '_blank');
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } catch (e) { if (w) w.close(); toast(e.message === 'signin' ? 'Sign in to Google Drive first (HTML tab)' : 'Could not open that Drive file'); }
+      return;
+    }
     let f = id.startsWith('stored:') ? { stored: true } : null;
     if (!f) for (const fo of folders) { f = fo.files.find(x => `file:${fo.id}/${x.path}` === id); if (f) break; }
     if (!f) return;
@@ -555,6 +663,8 @@
     const htmlFiles = [];
     for (const fo of folders) if (fo.state === 'ready') for (const f of fo.files)
       htmlFiles.push({ fileId: `file:${fo.id}/${f.path}`, file: f.name, where: `${fo.label} › ${f.path}`, cat: fo.label, modified: f.modified });
+    if (drive.state === 'ready') for (const f of drive.files)
+      htmlFiles.push({ fileId: 'gdrive:' + f.id, file: f.name, where: `Google Drive › ${drive.folderName}/${f.path}`, cat: 'Google Drive', modified: f.modified });
     for (const f of stored) if (!folders.some(fo => fo.state === 'ready' && fo.files.some(x => x.name === f.name && x.modified === f.modified)))
       htmlFiles.push({ fileId: f.key, file: f.name, where: 'Saved in this browser', cat: 'Added files', modified: f.modified || Date.now(), storedFile: true });
     const groups = new Map();
@@ -609,7 +719,7 @@
     placePill();
 
     // the rolling total
-    $('#totalLabel').textContent = { all: "Everything I've built", github: 'On GitHub', claude: 'Claude artifacts', html: 'HTML files on this device' }[source];
+    $('#totalLabel').textContent = { all: "Everything I've built", github: 'On GitHub', claude: 'Claude artifacts', html: 'HTML files' }[source];
     rollTotal(inSource.length, { all: 'items', github: 'repos', claude: 'artifacts', html: 'files' }[source]);
     $('#chip').textContent = `+${inSource.filter(i => i.pushed && Date.now() - new Date(i.pushed) < 7 * 864e5).length} this week`;
 
@@ -645,7 +755,7 @@
     const sortFn = (a, b) => (b.pushed || '').localeCompare(a.pushed || '') || a.name.localeCompare(b.name);
     let html = '', idx = 0;
     const sec = (t, list) => `<div class="sec"><span class="cap">${esc(t)}</span><span class="n">${String(list.length).padStart(2, '0')}</span></div><div class="grid">${list.map(i => card(i, idx++)).join('')}</div>`;
-    const needFolder = source === 'html' && !folders.length && !stored.length;
+    const needFolder = source === 'html' && !folders.length && !stored.length && drive.state === 'off';
     if (needFolder) html += folderPrompt(); else if (source === 'html') html += folderBar();
     if (!shown.length) {
       if (!needFolder) html += `<div class="empty gls rise"><b>Nothing here${q ? ` for “${esc(query)}”` : ''}</b>Try another tab or clear the search.<br><button class="btn-ink" id="clearFilters">Clear search and filters</button></div>`;
@@ -669,10 +779,20 @@
     $('#versionsBtn').textContent = showAllVersions ? 'Show latest HTML versions only' : 'Show older HTML versions';
   }
 
+  const GICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><path d="M8.5 3.5h7l6 10.5-3.5 6h-12L2.5 14z"/><path d="M8.5 3.5 15 14.5H2.5M15.5 3.5 9 14.5l3 5.5"/></svg>';
+  function driveChip() {
+    if (drive.state === 'off') return `<button class="fchip fadd" data-fa="gconnect">${GICON}Google Drive</button>`;
+    const name = `<button class="fl" data-fa="gpick" title="Choose another Drive folder">${esc(drive.folderName || 'Google Drive')}</button>`;
+    const st = drive.state === 'ready' ? `<span class="n">${drive.files.length}</span>`
+      : drive.state === 'loading' ? '<span class="n">…</span>'
+      : drive.state === 'error' ? `<button class="fa-allow" data-fa="gscan">Retry</button>`
+      : `<button class="fa-allow" data-fa="gsignin">Sign in</button>`;
+    return `<span class="fchip gls${drive.state === 'ready' ? '' : ' off'}">${GICON}${name}${st}<button class="fx" data-fa="gremove" aria-label="Disconnect Google Drive" title="Disconnect">×</button></span>`;
+  }
   function folderPrompt() {
     const addBtn = `<button class="btn-ink" data-fa="files" style="background:var(--ink-12);color:var(--ink)">${ICON.plus}Add HTML files</button>`;
-    if (!canPickFolder) return `<div class="empty gls rise"><b>Add your HTML files</b>${inFrame ? 'Inside Teams the page can\'t read a folder on your PC.' : 'This browser can\'t read a folder on this device.'} Add the files instead: they are copied into this browser and stay on this device.<br>${addBtn.replace('background:var(--ink-12);color:var(--ink)', '')}</div>`;
-    return `<div class="empty gls rise"><b>Show your HTML files here</b>Add up to ${MAX_FOLDERS} folders where you keep HTML files (a subfolder, not Desktop, Downloads or Documents itself), or add files one by one. They stay on this device; nothing is uploaded.<br><button class="btn-ink" data-fa="add">${ICON.folder}Add folder</button> ${addBtn}</div>`;
+    if (!canPickFolder) return `<div class="empty gls rise"><b>Add your HTML files</b>${inFrame ? 'Inside Teams the page can\'t read a folder on your PC.' : 'This browser can\'t read a folder on this device.'} Connect a Google Drive folder, or add the files: they are copied into this browser and stay on this device.<br><button class="btn-ink" data-fa="gconnect">${GICON}Google Drive</button> ${addBtn}</div>`;
+    return `<div class="empty gls rise"><b>Show your HTML files here</b>Add up to ${MAX_FOLDERS} folders where you keep HTML files (a subfolder, not Desktop, Downloads or Documents itself), or add files one by one. They stay on this device; nothing is uploaded.<br><button class="btn-ink" data-fa="add">${ICON.folder}Add folder</button> <button class="btn-ink" data-fa="gconnect" style="background:var(--ink-12);color:var(--ink)">${GICON}Google Drive</button> ${addBtn}</div>`;
   }
   // the HTML tab's folder strip: each folder with its file count or "Allow access", rename and remove
   function folderBar() {
@@ -683,7 +803,8 @@
       return `<span class="fchip gls${f.state === 'ready' ? '' : ' off'}" title="${esc(f.name)}">${ICON.folder}<button class="fl" data-fa="rename" data-id="${f.id}" title="Rename">${esc(f.label)}</button>${st}<button class="fx" data-fa="remove" data-id="${f.id}" aria-label="Remove ${esc(f.label)}" title="Remove">×</button></span>`;
     }).join('');
     const add = canPickFolder ? `<button class="fchip fadd" data-fa="add"${folders.length >= MAX_FOLDERS ? ' disabled title="Up to 5 folders"' : ''}>${ICON.plus}Folder <span class="n">${folders.length}/${MAX_FOLDERS}</span></button>` : '';
-    return `<div class="fbar">${chips}${add}<button class="fchip fadd" data-fa="files">${ICON.plus}Files${stored.length ? ` <span class="n">${stored.length}</span>` : ''}</button></div>`;
+    const g = driveChip();
+    return `<div class="fbar">${g}${chips}${add}<button class="fchip fadd" data-fa="files">${ICON.plus}Files${stored.length ? ` <span class="n">${stored.length}</span>` : ''}</button></div>`;
   }
 
   function card(i, n) {
@@ -817,6 +938,12 @@
       const id = fa.dataset.id, act = fa.dataset.fa;
       if (act === 'add') addFolder(); else if (act === 'files') pickFiles(); else if (act === 'allow') reconnectFolder(id);
       else if (act === 'remove') removeFolder(id); else if (act === 'rename') renameFolder(id);
+      else if (act === 'gconnect' || act === 'gpick') drivePickFolder();
+      else if (act === 'gsignin') driveSignIn(); else if (act === 'gscan') driveScan();
+      else if (act === 'gremove') { if (confirm('Disconnect Google Drive from the Launchpad? Your Drive files are not touched.')) {
+        try { if (drive.token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(drive.token, () => {}); } catch {}
+        drive = { folderId: '', folderName: '', files: [], state: 'off', token: '', exp: 0 }; saveDrive(); try { sessionStorage.removeItem(GDRIVE_KEY + '-token'); } catch {}
+        animateList = true; render(); toast('Google Drive disconnected'); } }
       return;
     }
     const b = e.target.closest('[data-act]'); if (!b) return;
@@ -850,6 +977,12 @@
   });
   $('#fileIn').addEventListener('change', e => { const f = e.target.files[0]; if (f) importFile(f); e.target.value = ''; });
   $('#htmlIn').addEventListener('change', e => { const fl = [...e.target.files]; e.target.value = ''; if (fl.length) addFiles(fl); });
+  $('#gq').addEventListener('input', e => { clearTimeout(gTimer); gTimer = setTimeout(() => driveListFolders(e.target.value.trim()), 250); });
+  $('#glist').addEventListener('click', e => {
+    const b = e.target.closest('[data-gid]'); if (!b) return;
+    drive.folderId = b.dataset.gid; drive.folderName = b.dataset.gname; saveDrive(); $('#dlgDrive').close();
+    source = 'html'; cat = 'All'; animateList = true; driveScan().then(() => toast(`${drive.files.length} HTML file${drive.files.length === 1 ? '' : 's'} in ${drive.folderName}`));
+  });
   addEventListener('resize', placePill);
   if (document.fonts) document.fonts.ready.then(placePill);
 
@@ -866,6 +999,7 @@
     await loadConfig();
     await initFolders();
     try { stored = await idb.listFiles(); } catch {}
+    initDrive();
     render();
     await loadRepos(false);
     if (repoSource === 'live') setStatus('');
