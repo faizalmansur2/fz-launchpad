@@ -74,8 +74,8 @@
   .clock b { display: block; font: 300 22px/26px var(--sans); letter-spacing: -.6px; font-variant-numeric: tabular-nums; }
 
   /* ---------- layout ---------- */
-  .layout { display: grid; grid-template-columns: 380px 1fr; gap: 24px; align-items: start; }
-  .side { position: sticky; top: 24px; display: grid; gap: 12px; }
+  .layout { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .side { position: sticky; top: 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
   .side-glows { position: absolute; inset: 0; pointer-events: none; }
 
   /* hero card */
@@ -228,7 +228,7 @@
 </head>
 <body>
 <!-- app version: bump with every release -->
-<div id="appVersion" aria-label="Version">v5</div>
+<div id="appVersion" aria-label="Version">v6</div>
 <div class="fog"></div>
 <canvas id="grain" width="480" height="270" aria-hidden="true"></canvas>
 
@@ -255,6 +255,7 @@
         <button role="menuitem" data-act="folder" id="folderMenuBtn">Choose HTML folder…</button>
         <button role="menuitem" data-act="files">Add HTML files…</button>
         <button role="menuitem" data-act="refresh">Refresh GitHub list</button>
+        <button role="menuitem" data-act="versions" id="versionsBtn">Show older HTML versions</button>
         <button role="menuitem" data-act="toggleHidden" id="toggleHiddenBtn">Show hidden items</button>
         <hr>
         <button role="menuitem" data-act="import">Import links (.json)</button>
@@ -375,7 +376,7 @@
   const canPickFolder = 'showDirectoryPicker' in window && !inFrame;
   let stored = []; // HTML files copied into this browser: { key, name, modified, size }
   let folder = { handle: null, name: '', files: [], state: canPickFolder ? 'none' : 'unsupported' }; // none | need-permission | ready | unsupported
-  let source = 'all', cat = 'All', query = '', showHidden = false;
+  let source = 'all', cat = 'All', query = '', showHidden = false, showAllVersions = false;
   let animateList = true, lastTotal = null;
 
   const $ = s => document.querySelector(s);
@@ -517,15 +518,41 @@
       items.push({ id: 'repo:' + r.name, name: pretty(r.name), description: r.description, category: 'Tools', pages: r.pages ? pagesUrl(r.name) : null, repoLink: repoUrl(r.name), pushed: r.pushed, origin: 'github' });
     }
     for (const a of local.added || []) items.push({ ...a, origin: 'local' });
-    if (folder.state === 'ready') for (const f of folder.files)
-      items.push({ id: 'file:' + f.path, name: f.name.replace(/\.html?$/i, '').replace(/_+/g, ' '), description: '', category: 'HTML files', path: f.path, pushed: new Date(f.modified).toISOString(), origin: 'folder' });
+    // HTML files: every copy on this PC (folder) and in this browser (added), grouped per app; only the newest shows
+    const htmlFiles = [];
+    if (folder.state === 'ready') for (const f of folder.files) htmlFiles.push({ fileId: 'file:' + f.path, file: f.name, where: f.path, modified: f.modified });
     for (const f of stored) if (!(folder.state === 'ready' && folder.files.some(x => x.name === f.name && x.modified === f.modified)))
-      items.push({ id: f.key, name: f.name.replace(/\.html?$/i, '').replace(/_+/g, ' '), description: '', category: 'HTML files', path: 'Saved in this browser', pushed: new Date(f.modified || Date.now()).toISOString(), origin: 'folder', storedFile: true });
+      htmlFiles.push({ fileId: f.key, file: f.name, where: 'Saved in this browser', modified: f.modified || Date.now(), storedFile: true });
+    const groups = new Map();
+    for (const f of htmlFiles) { const v = parseVersion(f.file); const g = groups.get(v.key) || { base: v.base, list: [] }; g.list.push({ ...f, v }); groups.set(v.key, g); }
+    for (const [key, g] of groups) {
+      g.list.sort(newerFirst);
+      const shown = showAllVersions ? g.list : g.list.slice(0, 1);
+      shown.forEach((f, k) => items.push({
+        id: showAllVersions && k ? 'html:' + key + '|' + f.fileId : 'html:' + key,
+        fileId: f.fileId, name: g.base, verLabel: f.v.label, older: k === 0 ? g.list.length - 1 : 0, isOld: k > 0,
+        description: '', category: 'HTML files', path: f.where, pushed: new Date(f.modified).toISOString(), origin: 'folder', storedFile: !!f.storedFile }));
+    }
     return items.map(it => {
       const e = local.edits[it.id], m = e ? { ...it, ...e } : it;
       m.src = sourcesOf(m); m.isPinned = local.pinned.includes(it.id); m.isHidden = local.hidden.includes(it.id);
       return m;
     });
+  }
+  // "FZ_Command_Dominion (5).html", "Hologram v13.html", "FZ-CAD_V46.1.html" -> one key per app, plus a comparable version
+  function parseVersion(file) {
+    let n = file.replace(/\.html?$/i, '').trim(), copy = 0, ver = null, label = '';
+    const c = n.match(/\s*\((\d+)\)$/); if (c) { copy = +c[1]; n = n.slice(0, c.index); }
+    const m = n.match(/[\s_\-.]*(?:v|ver|version)[\s_\-.]?(\d+(?:[._]\d+)*)$/i);
+    if (m) { ver = m[1].split(/[._]/).map(Number); n = n.slice(0, m.index); label = 'v' + ver.join('.'); }
+    else if (c) label = `(${copy})`;
+    const base = n.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim() || file;
+    return { key: base.toLowerCase().replace(/[\s\-]+/g, ' '), base, ver, copy, label };
+  }
+  function newerFirst(a, b) {
+    const va = a.v.ver || [], vb = b.v.ver || [];
+    for (let k = 0; k < Math.max(va.length, vb.length); k++) { const d = (vb[k] ?? -1) - (va[k] ?? -1); if (d) return d; }
+    return (b.v.copy - a.v.copy) || (b.modified - a.modified);
   }
   function categories(items) { const s = new Set(config.categories || []); items.forEach(i => i.category && s.add(i.category)); return [...s]; }
   function monogram(name) {
@@ -564,8 +591,8 @@
     const latest = inSource.filter(i => i.pushed).sort((a, b) => b.pushed.localeCompare(a.pushed))[0];
     const lp = $('#latest');
     if (latest) {
-      $('#latestWhen').textContent = `Latest · updated ${ago(latest.pushed)}`; $('#latestName').textContent = latest.name;
-      if (latest.origin === 'folder') { lp.removeAttribute('href'); lp.dataset.file = latest.id; }
+      $('#latestWhen').textContent = `Latest · updated ${ago(latest.pushed)}`; $('#latestName').textContent = latest.name + (latest.verLabel ? ' · ' + latest.verLabel : '');
+      if (latest.origin === 'folder') { lp.removeAttribute('href'); lp.dataset.file = latest.fileId; }
       else { lp.href = latest.pages || latest.url || latest.artifact || latest.repoLink; delete lp.dataset.file; }
       lp.style.display = '';
     } else lp.style.display = 'none';
@@ -580,7 +607,7 @@
 
     // the list
     const q = query.trim().toLowerCase();
-    const shown = inSource.filter(i => (cat === 'All' || i.category === cat) && (!q || [i.name, i.description, i.category, i.repo, i.path].join(' ').toLowerCase().includes(q)));
+    const shown = inSource.filter(i => (cat === 'All' || i.category === cat) && (!q || [i.name, i.description, i.category, i.repo, i.path, i.verLabel].join(' ').toLowerCase().includes(q)));
     const sortFn = (a, b) => (b.pushed || '').localeCompare(a.pushed || '') || a.name.localeCompare(b.name);
     let html = '', idx = 0;
     const sec = (t, list) => `<div class="sec"><span class="cap">${esc(t)}</span><span class="n">${String(list.length).padStart(2, '0')}</span></div><div class="grid">${list.map(i => card(i, idx++)).join('')}</div>`;
@@ -605,6 +632,7 @@
     $('#toggleHiddenBtn').textContent = showHidden ? 'Hide hidden items' : `Show hidden items${hc ? ` (${hc})` : ''}`;
     $('#folderMenuBtn').textContent = folder.state === 'ready' ? `HTML folder: ${folder.name} (change…)` : 'Choose HTML folder…';
     $('#folderMenuBtn').hidden = !canPickFolder;
+    $('#versionsBtn').textContent = showAllVersions ? 'Show latest HTML versions only' : 'Show older HTML versions';
   }
 
   function folderPrompt() {
@@ -617,7 +645,11 @@
   function card(i, n) {
     const mk = i.origin === 'folder' ? 'mkLime' : i.pages ? 'mkInk' : 'mkSoft';
     const meta = [];
-    if (i.origin === 'folder') meta.push(`<i class="dot" style="background:var(--lime)"></i>${esc(i.path)}`);
+    if (i.origin === 'folder') {
+      if (i.verLabel) meta.push(`<b style="flex:none;font-size:12px;font-weight:500;color:${i.isOld ? 'var(--ink-45)' : 'var(--lime)'}">${esc(i.verLabel)}</b>`);
+      meta.push(`<i class="dot" style="background:${i.isOld ? 'var(--ink-35)' : 'var(--lime)'}"></i>${esc(i.path)}`);
+      if (i.older) meta.push(`<span class="when">· ${i.older} older</span>`);
+    }
     else {
       if (i.pages) meta.push('<i class="dot" style="background:var(--ink)"></i>GitHub Pages');
       if (i.artifact) meta.push('<i class="dot" style="background:var(--lime-40)"></i>claude.ai');
@@ -689,9 +721,10 @@
   $('#dlgX').onclick = () => $('#dlg').close();
   $('#dlgDelete').onclick = () => {
     const id = editingId; if (!id) return;
-    if (id.startsWith('stored:')) {
-      if (!confirm('Remove this HTML file from the Launchpad? (Your original file is not touched.)')) return;
-      idb.del(id, 'files').then(async () => { stored = await idb.listFiles(); render(); }); $('#dlg').close(); toast('Removed'); return;
+    const cur = buildItems().find(x => x.id === id);
+    if (cur && cur.storedFile) {
+      if (!confirm(`Remove ${cur.name}${cur.verLabel ? ' ' + cur.verLabel : ''} from the Launchpad? (Your original file is not touched.)`)) return;
+      idb.del(cur.fileId, 'files').then(async () => { stored = await idb.listFiles(); render(); }); $('#dlg').close(); toast('Removed'); return;
     }
     const k = local.added.findIndex(x => x.id === id);
     if (k >= 0) { const nm = local.added[k].name; if (!confirm(`Delete “${nm}” from this browser?`)) return; local.added.splice(k, 1); local.pinned = local.pinned.filter(x => x !== id); toast(`Deleted ${nm}`); }
@@ -740,7 +773,7 @@
     if (e.target.closest('#pickFiles')) { pickFiles(); return; }
     const b = e.target.closest('[data-act]'); if (!b) return;
     const id = b.closest('.item').dataset.id;
-    if (b.dataset.act === 'file') openHtml(id);
+    if (b.dataset.act === 'file') { const it = buildItems().find(x => x.id === id); if (it) openHtml(it.fileId); }
     else if (b.dataset.act === 'pin') { local.pinned = local.pinned.includes(id) ? local.pinned.filter(x => x !== id) : [...local.pinned, id]; saveLocal(); render(); }
     else if (b.dataset.act === 'edit') openDialog(id);
   });
@@ -761,6 +794,7 @@
     if (act === 'folder') { if (canPickFolder) chooseFolder(); else pickFiles(); }
     if (act === 'files') pickFiles();
     if (act === 'refresh') { setStatus('Checking GitHub…'); await loadRepos(true); if (repoSource === 'live') { setStatus(''); toast('GitHub list refreshed'); } render(); }
+    if (act === 'versions') { showAllVersions = !showAllVersions; source = 'html'; animateList = true; render(); }
     if (act === 'toggleHidden') { showHidden = !showHidden; animateList = true; render(); }
     if (act === 'import') $('#fileIn').click();
     if (act === 'export') exportLocal();
