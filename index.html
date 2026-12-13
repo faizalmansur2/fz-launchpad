@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FZ Launchpad</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f6feb'/%3E%3Ctext x='32' y='42' font-family='Arial,sans-serif' font-weight='700' font-size='28' fill='white' text-anchor='middle'%3EFZ%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f6f7f9; --surface: #ffffff; --border: #e3e6ea; --border-strong: #cfd4da;
+    --text: #1b1f24; --muted: #5d6670; --faint: #8a939c;
+    --accent: #1f6feb; --accent-soft: #e8f0fe;
+    --ok: #1a7f37; --ok-soft: #e6f4ea; --warn: #9a6700; --warn-soft: #fff4d6;
+    --shadow: 0 1px 2px rgba(16,24,40,.05);
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1216; --surface: #171b21; --border: #262c34; --border-strong: #353d47;
+      --text: #e6e9ed; --muted: #9aa4ae; --faint: #6c7680;
+      --accent: #4c8dff; --accent-soft: #1a2a45;
+      --ok: #4ac26b; --ok-soft: #13291a; --warn: #e3b341; --warn-soft: #2e2510;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 48px; }
+
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+  .logo { width: 36px; height: 36px; border-radius: 9px; background: var(--accent); color: #fff;
+    display: grid; place-items: center; font-weight: 700; letter-spacing: .5px; flex: none; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .spacer { flex: 1; }
+
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  .search { flex: 1 1 260px; position: relative; }
+  .search input { width: 100%; height: 38px; padding: 0 12px 0 34px; border: 1px solid var(--border-strong);
+    border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+  .search svg { position: absolute; left: 11px; top: 11px; color: var(--faint); }
+  .search kbd { position: absolute; right: 10px; top: 9px; }
+  kbd { font: 11px ui-monospace, Consolas, monospace; border: 1px solid var(--border-strong);
+    border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; color: var(--muted); background: var(--bg); }
+
+  button, .btn { height: 38px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border-strong);
+    background: var(--surface); color: var(--text); font: inherit; cursor: pointer; display: inline-flex;
+    align-items: center; gap: 6px; text-decoration: none; white-space: nowrap; }
+  button:hover, .btn:hover { border-color: var(--faint); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { filter: brightness(1.08); }
+  button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 18px; }
+  .chip { height: 30px; padding: 0 12px; border-radius: 999px; font-size: 13px; }
+  .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .chip .n { color: var(--faint); font-weight: 400; }
+
+  .status { font-size: 12.5px; color: var(--muted); margin: -6px 0 16px; min-height: 18px; }
+  .status.warn { color: var(--warn); }
+
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+    margin: 22px 0 10px; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow); padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .card.hidden-item { opacity: .55; }
+  .card-top { display: flex; align-items: flex-start; gap: 8px; }
+  .card-title { font-weight: 600; font-size: 15px; flex: 1; min-width: 0; color: var(--text); text-decoration: none; }
+  .card-title:hover { color: var(--accent); }
+  .icon-btn { width: 30px; height: 30px; padding: 0; justify-content: center; border-color: transparent;
+    background: transparent; color: var(--faint); flex: none; }
+  .icon-btn:hover { color: var(--text); background: var(--bg); border-color: var(--border); }
+  .icon-btn.on { color: #d29922; }
+  .desc { color: var(--muted); font-size: 13px; margin: 0; }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+  .badge { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border);
+    color: var(--muted); background: var(--bg); }
+  .badge.ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
+  .badge.warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+  .links { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+  .links a { height: 30px; font-size: 13px; padding: 0 10px; }
+  .links a.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .meta { font-size: 11.5px; color: var(--faint); }
+
+  .empty { border: 1px dashed var(--border-strong); border-radius: var(--radius); padding: 28px; text-align: center; color: var(--muted); }
+  .empty button { margin-top: 10px; }
+
+  dialog { border: 1px solid var(--border-strong); border-radius: 12px; padding: 0; width: min(460px, calc(100vw - 32px));
+    background: var(--surface); color: var(--text); }
+  dialog::backdrop { background: rgba(10,14,20,.45); }
+  dialog form { padding: 20px; display: grid; gap: 12px; }
+  dialog h3 { margin: 0 0 4px; font-size: 16px; }
+  label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+  label small { font-weight: 400; color: var(--faint); }
+  input[type=text], input[type=url], select, textarea { height: 36px; padding: 0 10px; border: 1px solid var(--border-strong);
+    border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; font-weight: 400; }
+  textarea { height: 70px; padding: 8px 10px; resize: vertical; }
+  .dlg-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+  .dlg-actions .left { margin-right: auto; }
+  .danger { color: #cf222e; }
+
+  .menu { position: relative; }
+  .menu-pop { position: absolute; right: 0; top: 42px; background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: 10px; padding: 6px; min-width: 230px; z-index: 5; display: none; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+  .menu-pop.open { display: grid; }
+  .menu-pop button { border: 0; height: 34px; justify-content: flex-start; width: 100%; background: transparent; }
+  .menu-pop button:hover { background: var(--bg); }
+  .menu-pop hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; width: 100%; }
+
+  footer { margin-top: 36px; color: var(--faint); font-size: 12px; text-align: center; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg);
+    padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+  @media (max-width: 560px) { .wrap { padding: 16px 12px 40px; } .hide-sm { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo" aria-hidden="true">FZ</div>
+    <div>
+      <h1>FZ Launchpad</h1>
+      <div class="sub">My apps, tools and Claude artifacts in one place</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="primary" id="addBtn" title="Add a link">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.25 2h1.5v5.25H14v1.5H8.75V14h-1.5V8.75H2v-1.5h5.25z"/></svg>
+      Add link
+    </button>
+    <div class="menu">
+      <button id="menuBtn" aria-haspopup="true" aria-expanded="false" title="More">
+        More
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 6l4 4 4-4z"/></svg>
+      </button>
+      <div class="menu-pop" id="menuPop" role="menu">
+        <button role="menuitem" data-act="refresh">Refresh GitHub list</button>
+        <button role="menuitem" data-act="toggleHidden" id="toggleHiddenBtn">Show hidden items</button>
+        <hr>
+        <button role="menuitem" data-act="import">Import links (.json)</button>
+        <button role="menuitem" data-act="export">Export my local changes</button>
+        <hr>
+        <button role="menuitem" data-act="reset" class="danger">Clear local changes…</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11.5 7a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zm-.82 4.74a6 6 0 1 1 1.06-1.06l3.04 3.04-1.06 1.06z"/></svg>
+      <input id="q" type="search" placeholder="Search apps and artifacts" aria-label="Search" autocomplete="off">
+      <kbd class="hide-sm">/</kbd>
+    </div>
+  </div>
+
+  <div class="chips" id="chips" role="group" aria-label="Filter by category"></div>
+  <div class="status" id="status" aria-live="polite"></div>
+  <main id="main"></main>
+
+  <footer>Created by Faizal Mansur with AI · <span id="updated"></span></footer>
+</div>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <h3 id="dlgTitle">Add link</h3>
+    <label>Name <input type="text" name="name" required maxlength="80"></label>
+    <label id="urlRow">Link <small>The address that opens when you click the card</small>
+      <input type="url" name="url" placeholder="https://…">
+    </label>
+    <label>Category
+      <select name="category"></select>
+    </label>
+    <label>Description <small>Optional</small>
+      <textarea name="description" maxlength="240"></textarea>
+    </label>
+    <div class="dlg-actions">
+      <button type="button" class="left danger" id="dlgDelete">Remove</button>
+      <button type="button" id="dlgCancel">Cancel</button>
+      <button type="submit" class="primary" id="dlgSave">Save link</button>
+    </div>
+  </form>
+</dialog>
+
+<input type="file" id="fileIn" accept=".json,application/json" hidden>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(() => {
+  const LS_KEY = 'fz-launchpad-local-v1';
+  const CACHE_KEY = 'fz-launchpad-gh-cache-v1';
+  const CACHE_MS = 60 * 60 * 1000;
+  const SELF_REPO = 'fz-launchpad';
+
+  // ---------- storage (safe) ----------
+  const store = {
+    get(k, fallback) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
+  };
+  const emptyLocal = () => ({ added: [], edits: {}, hidden: [], pinned: [] });
+  let local = Object.assign(emptyLocal(), store.get(LS_KEY, {}));
+  const saveLocal = () => { if (!store.set(LS_KEY, local)) toast('Could not save in this browser. Use Export to keep changes.'); };
+
+  // ---------- state ----------
+  let config = { categories: ['Work', 'Tools', 'Personal', 'Games', 'Learning'], links: [], repoFallback: [], githubUser: 'faizalmansur2' };
+  let repos = null;           // array from GitHub, or null
+  let repoSource = '';        // 'live' | 'cache' | 'fallback'
+  let filter = 'All';
+  let query = '';
+  let showHidden = false;
+
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pretty = n => n.replace(/[-_]+/g, ' ').replace(/\b([a-z])/g, m => m.toUpperCase()).replace(/\bFz\b/g, 'FZ');
+  const pagesUrl = name => `https://${config.githubUser.toLowerCase()}.github.io/${name}/`;
+  const repoUrl = name => `https://github.com/${config.githubUser}/${name}`;
+  const ago = iso => {
+    if (!iso) return '';
+    const d = (Date.now() - new Date(iso)) / 864e5;
+    if (d < 1) return 'updated today';
+    if (d < 2) return 'updated yesterday';
+    if (d < 30) return `updated ${Math.floor(d)} days ago`;
+    return 'updated ' + new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+
+  function toast(msg) {
+    const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
+  }
+  function setStatus(msg, warn) { const s = $('#status'); s.textContent = msg; s.classList.toggle('warn', !!warn); }
+
+  // ---------- load ----------
+  async function loadConfig() {
+    try {
+      const r = await fetch('links.json', { cache: 'no-cache' });
+      if (!r.ok) throw new Error(r.status);
+      config = Object.assign(config, await r.json());
+      $('#updated').textContent = config.updated ? `List updated ${config.updated}` : '';
+    } catch {
+      setStatus('Could not load links.json. Showing local links only.', true);
+    }
+  }
+
+  async function loadRepos(force) {
+    const cached = store.get(CACHE_KEY, null);
+    if (!force && cached && Date.now() - cached.at < CACHE_MS) { repos = cached.repos; repoSource = 'cache'; return; }
+    try {
+      const r = await fetch(`https://api.github.com/users/${config.githubUser}/repos?per_page=100&sort=pushed`, { headers: { Accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error(r.status === 403 ? 'GitHub rate limit reached' : 'GitHub returned ' + r.status);
+      const data = await r.json();
+      repos = data.filter(x => !x.fork).map(x => ({ name: x.name, pages: !!x.has_pages, description: x.description || '', pushed: x.pushed_at, private: false }));
+      store.set(CACHE_KEY, { at: Date.now(), repos });
+      repoSource = 'live';
+    } catch (e) {
+      if (cached) { repos = cached.repos; repoSource = 'cache'; setStatus(`Couldn't reach GitHub (${e.message}). Showing the list saved earlier.`, true); }
+      else { repos = (config.repoFallback || []).map(x => ({ ...x, description: '', pushed: null })); repoSource = 'fallback'; setStatus(`Couldn't reach GitHub (${e.message}). Showing the saved fallback list.`, true); }
+    }
+  }
+
+  // ---------- build items ----------
+  function buildItems() {
+    const byRepo = new Map((repos || []).map(r => [r.name.toLowerCase(), r]));
+    const used = new Set();
+    const items = [];
+
+    for (const l of config.links || []) {
+      const it = { ...l, origin: 'file' };
+      if (l.repo) {
+        const r = byRepo.get(l.repo.toLowerCase());
+        used.add(l.repo.toLowerCase());
+        if (r) {
+          it.pages = r.pages ? pagesUrl(r.name) : null;
+          it.repoLink = repoUrl(r.name);
+          it.pushed = r.pushed;
+          if (!it.description && r.description) it.description = r.description;
+        } else {
+          it.privateRepo = repoSource !== 'fallback';  // not in public list => private (or not yet public)
+          it.repoLink = repoUrl(l.repo);
+        }
+      }
+      items.push(it);
+    }
+
+    for (const r of repos || []) {
+      const k = r.name.toLowerCase();
+      if (used.has(k) || k === SELF_REPO) continue;
+      items.push({ id: 'repo:' + r.name, name: pretty(r.name), description: r.description, category: 'Tools',
+        pages: r.pages ? pagesUrl(r.name) : null, repoLink: repoUrl(r.name), pushed: r.pushed, origin: 'github' });
+    }
+
+    for (const a of local.added || []) items.push({ ...a, origin: 'local' });
+
+    return items.map(it => {
+      const e = local.edits[it.id];
+      const merged = e ? { ...it, ...e } : it;
+      merged.primary = merged.pages || merged.url || merged.artifact || merged.repoLink || '';
+      merged.isPinned = local.pinned.includes(it.id);
+      merged.isHidden = local.hidden.includes(it.id);
+      return merged;
+    });
+  }
+
+  // ---------- render ----------
+  function categories(items) {
+    const set = new Set(config.categories || []);
+    items.forEach(i => i.category && set.add(i.category));
+    return [...set];
+  }
+
+  function render() {
+    const all = buildItems();
+    const visible = all.filter(i => showHidden || !i.isHidden);
+    const cats = categories(all);
+
+    // chips
+    const counts = { All: visible.length };
+    visible.forEach(i => counts[i.category] = (counts[i.category] || 0) + 1);
+    $('#chips').innerHTML = ['All', ...cats].filter(c => c === 'All' || counts[c])
+      .map(c => `<button class="chip" aria-pressed="${filter === c}" data-cat="${esc(c)}">${esc(c)} <span class="n">${counts[c] || 0}</span></button>`).join('');
+
+    const q = query.trim().toLowerCase();
+    const shown = visible.filter(i =>
+      (filter === 'All' || i.category === filter) &&
+      (!q || [i.name, i.description, i.category, i.repo].join(' ').toLowerCase().includes(q)));
+
+    const sortFn = (a, b) => (b.pushed || '').localeCompare(a.pushed || '') || a.name.localeCompare(b.name);
+    const pinned = shown.filter(i => i.isPinned).sort(sortFn);
+    const rest = shown.filter(i => !i.isPinned);
+
+    let html = '';
+    if (!shown.length) {
+      html = q || filter !== 'All'
+        ? `<div class="empty">Nothing matches${q ? ` “${esc(query)}”` : ''}${filter !== 'All' ? ` in ${esc(filter)}` : ''}.<br><button id="clearFilters">Clear search and filters</button></div>`
+        : `<div class="empty">No links yet.<br><button class="primary" id="emptyAdd">Add your first link</button></div>`;
+    } else {
+      if (pinned.length) html += `<h2>Pinned</h2><div class="grid">${pinned.map(card).join('')}</div>`;
+      if (filter === 'All' && !q) {
+        for (const c of cats) {
+          const group = rest.filter(i => i.category === c).sort(sortFn);
+          if (group.length) html += `<h2>${esc(c)}</h2><div class="grid">${group.map(card).join('')}</div>`;
+        }
+        const other = rest.filter(i => !cats.includes(i.category)).sort(sortFn);
+        if (other.length) html += `<h2>Other</h2><div class="grid">${other.map(card).join('')}</div>`;
+      } else if (rest.length) {
+        html += `${pinned.length ? '<h2>Results</h2>' : ''}<div class="grid">${rest.sort(sortFn).map(card).join('')}</div>`;
+      }
+    }
+    $('#main').innerHTML = html;
+
+    const hiddenCount = all.filter(i => i.isHidden).length;
+    $('#toggleHiddenBtn').textContent = showHidden ? 'Hide hidden items' : `Show hidden items${hiddenCount ? ` (${hiddenCount})` : ''}`;
+    if (repoSource === 'live' && !$('#status').classList.contains('warn')) setStatus('');
+  }
+
+  function card(i) {
+    const badges = [];
+    if (i.pages) badges.push('<span class="badge ok" title="Hosted on GitHub Pages. Opens on the company network.">GitHub Pages</span>');
+    if (i.artifact) badges.push('<span class="badge warn" title="Opens on claude.ai. Needs your Claude login and may be blocked on the company network.">claude.ai</span>');
+    if (i.privateRepo) badges.push('<span class="badge" title="Repo is private, so it has no public Pages site">Private repo</span>');
+    else if (i.repoLink && !i.pages && !i.artifact && !i.url) badges.push('<span class="badge" title="No GitHub Pages site turned on">Repo only</span>');
+    if (i.origin === 'local') badges.push('<span class="badge" title="Saved only in this browser">This browser</span>');
+    if (i.isHidden) badges.push('<span class="badge">Hidden</span>');
+
+    const links = [];
+    const add = (href, label, main) => href && links.push(`<a class="btn${main ? ' main' : ''}" href="${esc(href)}" target="_blank" rel="noopener">${label}</a>`);
+    if (i.pages) add(i.pages, 'Open', true);
+    if (i.url && i.url !== i.pages) add(i.url, 'Open', !i.pages);
+    if (i.artifact) add(i.artifact, i.pages || i.url ? 'Claude version' : 'Open in Claude', !i.pages && !i.url);
+    if (i.repoLink) add(i.repoLink, 'Repo', !i.pages && !i.url && !i.artifact);
+
+    const titleTag = i.primary ? `<a class="card-title" href="${esc(i.primary)}" target="_blank" rel="noopener">${esc(i.name)}</a>` : `<span class="card-title">${esc(i.name)}</span>`;
+    return `<article class="card${i.isHidden ? ' hidden-item' : ''}" data-id="${esc(i.id)}">
+      <div class="card-top">
+        ${titleTag}
+        <button class="icon-btn${i.isPinned ? ' on' : ''}" data-act="pin" title="${i.isPinned ? 'Unpin' : 'Pin to top'}" aria-label="${i.isPinned ? 'Unpin' : 'Pin'} ${esc(i.name)}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="${i.isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/></svg>
+        </button>
+        <button class="icon-btn" data-act="edit" title="Edit" aria-label="Edit ${esc(i.name)}">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11.1 1.6a1.5 1.5 0 0 1 2.1 0l1.2 1.2a1.5 1.5 0 0 1 0 2.1L5.6 13.7 1.5 14.5l.8-4.1zM3.7 10.8l-.3 1.8 1.8-.3 7.2-7.2-1.5-1.5z"/></svg>
+        </button>
+      </div>
+      ${i.description ? `<p class="desc">${esc(i.description)}</p>` : ''}
+      <div class="badges">${badges.join('')}</div>
+      <div class="links">${links.join('')}</div>
+      ${i.pushed ? `<div class="meta">${ago(i.pushed)}</div>` : ''}
+    </article>`;
+  }
+
+  // ---------- dialog ----------
+  let editingId = null;
+  function openDialog(id) {
+    const items = buildItems();
+    const it = id ? items.find(x => x.id === id) : null;
+    editingId = id || null;
+    const f = $('#dlgForm');
+    f.category.innerHTML = categories(items).map(c => `<option>${esc(c)}</option>`).join('');
+    f.name.value = it?.name || '';
+    f.description.value = it?.description || '';
+    f.category.value = it?.category || (filter !== 'All' ? filter : 'Tools');
+    const isLocal = !it || it.origin === 'local';
+    $('#urlRow').hidden = !isLocal;
+    f.url.required = isLocal;
+    f.url.value = it?.url || '';
+    $('#dlgTitle').textContent = it ? `Edit ${it.name}` : 'Add link';
+    $('#dlgSave').textContent = it ? 'Save changes' : 'Add link';
+    const del = $('#dlgDelete');
+    del.hidden = !it;
+    del.textContent = it?.origin === 'local' ? 'Delete link' : (it?.isHidden ? 'Unhide' : 'Hide');
+    $('#dlg').showModal();
+    f.name.focus();
+  }
+
+  $('#dlgForm').addEventListener('submit', e => {
+    const f = e.target;
+    const data = { name: f.name.value.trim(), category: f.category.value, description: f.description.value.trim() };
+    if (!data.name) { e.preventDefault(); return; }
+    if (!editingId) {
+      local.added.push({ id: 'local:' + Date.now().toString(36), url: f.url.value.trim(), ...data });
+      toast(`Added ${data.name}`);
+    } else {
+      const a = local.added.find(x => x.id === editingId);
+      if (a) Object.assign(a, data, { url: f.url.value.trim() });
+      else local.edits[editingId] = data;
+      toast('Saved');
+    }
+    saveLocal(); render();
+  });
+  $('#dlgCancel').onclick = () => $('#dlg').close();
+  $('#dlgDelete').onclick = () => {
+    const id = editingId; if (!id) return;
+    const idx = local.added.findIndex(x => x.id === id);
+    if (idx >= 0) {
+      const name = local.added[idx].name;
+      if (!confirm(`Delete “${name}” from this browser?`)) return;
+      local.added.splice(idx, 1); toast(`Deleted ${name}`);
+    } else if (local.hidden.includes(id)) {
+      local.hidden = local.hidden.filter(x => x !== id); toast('Unhidden');
+    } else {
+      local.hidden.push(id); toast('Hidden. Find it again under More → Show hidden items.');
+    }
+    local.pinned = local.pinned.filter(x => idx < 0 || x !== id);
+    saveLocal(); $('#dlg').close(); render();
+  };
+
+  // ---------- import / export ----------
+  function exportLocal() {
+    const blob = new Blob([JSON.stringify({ app: 'fz-launchpad', exported: new Date().toISOString(), ...local }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `fz-launchpad-local-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  async function importFile(file) {
+    try {
+      const d = JSON.parse(await file.text());
+      const incoming = Array.isArray(d.added) ? d.added : Array.isArray(d.links) ? d.links : [];
+      let n = 0;
+      for (const l of incoming) {
+        if (!l || !l.name) continue;
+        const item = { id: l.id ? (String(l.id).startsWith('local:') ? l.id : 'local:' + l.id) : 'local:' + Math.random().toString(36).slice(2),
+          name: l.name, url: l.url || l.artifact || '', category: l.category || 'Tools', description: l.description || '' };
+        if (l.artifact && !l.url) { item.artifact = l.artifact; item.url = ''; }
+        const i = local.added.findIndex(x => x.id === item.id);
+        if (i >= 0) local.added[i] = item; else { local.added.push(item); n++; }
+      }
+      if (d.edits && typeof d.edits === 'object') Object.assign(local.edits, d.edits);
+      for (const k of ['hidden', 'pinned']) if (Array.isArray(d[k])) local[k] = [...new Set([...local[k], ...d[k]])];
+      saveLocal(); render();
+      toast(`Imported ${incoming.length} link${incoming.length === 1 ? '' : 's'}${n < incoming.length ? ` (${incoming.length - n} updated)` : ''}`);
+    } catch {
+      toast('That file is not a Launchpad .json file.');
+    }
+  }
+
+  // ---------- events ----------
+  $('#addBtn').onclick = () => openDialog(null);
+  $('#q').addEventListener('input', e => { query = e.target.value; render(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !$('#dlg').open) { e.preventDefault(); $('#q').focus(); }
+    if (e.key === 'Escape') closeMenu();
+  });
+  $('#chips').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b) { filter = b.dataset.cat; render(); } });
+  $('#main').addEventListener('click', e => {
+    if (e.target.closest('#clearFilters')) { query = ''; $('#q').value = ''; filter = 'All'; render(); return; }
+    if (e.target.closest('#emptyAdd')) { openDialog(null); return; }
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    const id = b.closest('.card').dataset.id;
+    if (b.dataset.act === 'pin') {
+      local.pinned = local.pinned.includes(id) ? local.pinned.filter(x => x !== id) : [...local.pinned, id];
+      saveLocal(); render();
+    } else if (b.dataset.act === 'edit') openDialog(id);
+  });
+
+  const menuBtn = $('#menuBtn'), menuPop = $('#menuPop');
+  function closeMenu() { menuPop.classList.remove('open'); menuBtn.setAttribute('aria-expanded', 'false'); }
+  menuBtn.onclick = e => { e.stopPropagation(); const o = !menuPop.classList.contains('open'); menuPop.classList.toggle('open', o); menuBtn.setAttribute('aria-expanded', o); };
+  document.addEventListener('click', e => { if (!e.target.closest('.menu')) closeMenu(); });
+  menuPop.addEventListener('click', async e => {
+    const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
+    closeMenu();
+    if (act === 'refresh') { setStatus('Checking GitHub…'); await loadRepos(true); render(); if (repoSource === 'live') toast('GitHub list refreshed'); }
+    if (act === 'toggleHidden') { showHidden = !showHidden; render(); }
+    if (act === 'import') $('#fileIn').click();
+    if (act === 'export') exportLocal();
+    if (act === 'reset' && confirm('Clear all links, edits, pins and hidden items saved in this browser? Export first if you want to keep them.')) {
+      local = emptyLocal(); saveLocal(); render(); toast('Local changes cleared');
+    }
+  });
+  $('#fileIn').addEventListener('change', e => { const f = e.target.files[0]; if (f) importFile(f); e.target.value = ''; });
+
+  // ---------- start ----------
+  (async () => {
+    await loadConfig();
+    render();
+    await loadRepos(false);
+    render();
+  })();
+})();
+</script>
+</body>
+</html>

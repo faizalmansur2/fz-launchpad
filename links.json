@@ -1,0 +1,105 @@
+{
+  "updated": "2026-12-13",
+  "githubUser": "faizalmansur2",
+  "note": "Public file. Keep work or confidential items out of here; import them locally from the Launchpad page instead.",
+  "categories": ["Work", "Tools", "Personal", "Games", "Learning"],
+
+  "links": [
+    {
+      "id": "fpl-desk",
+      "name": "FPL Gameweek Desk",
+      "description": "Gameweek decisions for Fantasy Premier League: live team data, fixtures and transfer ideas.",
+      "category": "Personal",
+      "repo": "fpl-desk",
+      "artifact": "https://claude.ai/artifact/LMH5rM9nhvqWhuuY3YuZwR"
+    },
+    {
+      "id": "fz-shirt-studio",
+      "name": "FZ Shirt Mockup Studio",
+      "description": "Cut & sew T-shirt mockups: front, back and sleeve panels on template photos.",
+      "category": "Personal",
+      "repo": "fz-shirt-studio",
+      "artifact": "https://claude.ai/artifact/H24XRr582BWfREqdvLBqcA"
+    },
+    {
+      "id": "eplan-drawing-reader",
+      "name": "ePlan Drawing Reader",
+      "description": "Opens EPLAN .zw1 project backups in the browser: drawings, cross-references, I/O lists and export.",
+      "category": "Tools",
+      "repo": "eplan-drawing-reader",
+      "artifact": "https://claude.ai/artifact/TBBQwgJ5bnws4NbPAqjCX3"
+    },
+    {
+      "id": "fz-cad",
+      "name": "FZ CAD",
+      "description": "Browser-based CAD tool, modelled on CATIA workflows.",
+      "category": "Tools",
+      "repo": "FZ-CAD",
+      "artifact": "https://claude.ai/artifact/5xzHkzCtRG1zVmPuQcGg8Q"
+    },
+    {
+      "id": "fz-area-3d",
+      "name": "FZ Area 3D",
+      "description": "3D view of an area from an address, with radius and circle/rectangle cut-out.",
+      "category": "Tools",
+      "repo": "FZ-Area-3D"
+    },
+    {
+      "id": "fz-video-extractor",
+      "name": "FZ Video Extractor",
+      "description": "Frame extraction and audio-to-text for explainer videos.",
+      "category": "Tools",
+      "repo": "FZ-Video-Extractor"
+    },
+    {
+      "id": "fz-space-planner",
+      "name": "FZ Space Planner",
+      "description": "Floor planning for home and industrial layouts.",
+      "category": "Tools",
+      "artifact": "https://claude.ai/artifact/GHnHb6c9tHf7suZENAzcym"
+    },
+    {
+      "id": "fz-photoscan-3d",
+      "name": "FZ PhotoScan 3D",
+      "description": "Photos to 3D: cross-photo markers, scale bar and mesh export.",
+      "category": "Tools",
+      "artifact": "https://claude.ai/artifact/KmjdAnepPh59DCTAnPivFX"
+    },
+    {
+      "id": "fz-command",
+      "name": "FZ Command",
+      "description": "Browser RTS skirmish game.",
+      "category": "Games",
+      "artifact": "https://claude.ai/artifact/E6VkEptR6zhPwCqPdWiLXU"
+    },
+    {
+      "id": "cyber-quest",
+      "name": "Cyber Quest: Factory Defense",
+      "description": "Browser game.",
+      "category": "Games",
+      "repo": "cyber-quest-factory-defense"
+    },
+    {
+      "id": "cyber-mario",
+      "name": "Cyber Mario: Password Run",
+      "description": "Design canvas for the game concept.",
+      "category": "Games",
+      "artifact": "https://claude.ai/artifact/CHKXYRY8XjCU1zQJ1bsvr7"
+    },
+    {
+      "id": "cors-explainer",
+      "name": "How CORS blocks requests",
+      "description": "Animated explainer.",
+      "category": "Learning",
+      "artifact": "https://claude.ai/artifact/KTg3cRZSckQxDANMRmezkc"
+    }
+  ],
+
+  "repoFallback": [
+    { "name": "fpl-desk", "pages": true },
+    { "name": "fz-shirt-studio", "pages": true },
+    { "name": "eplan-drawing-reader", "pages": true },
+    { "name": "FZ-Area-3D", "pages": true },
+    { "name": "FZ-Video-Extractor", "pages": true }
+  ]
+}
