@@ -161,15 +161,12 @@
   .grow em { font-style: normal; font-size: 12px; color: rgba(10,12,11,.5); }
   .ghint { padding: 14px; font-size: 14px; color: rgba(10,12,11,.6); }
 
-  /* thumbnails */
-  .thumb { grid-column: 1 / -1; position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; margin: -2px 0 8px; border-radius: 20px; overflow: hidden;
-    background: radial-gradient(120% 90% at 30% 0%, rgba(227,243,90,.10), transparent 60%), linear-gradient(180deg, #151816, #0d0f0e); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
-  .thumb .ph { position: absolute; inset: 0; display: grid; place-items: center; font: 300 44px var(--sans); letter-spacing: -1.5px; color: var(--ink-12); }
-  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; opacity: 0; transform: scale(1.02); transition: opacity .6s var(--eq), transform .6s var(--eq); }
-  .thumb img.in { opacity: 1; transform: none; }
-  .item:hover .thumb img.in { transform: scale(1.03); }
-  .thumb.wait::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(243,242,233,.06) 50%, transparent 70%); background-size: 220% 100%; animation: sheen 1.6s linear infinite; }
-  @keyframes sheen { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+  /* thumbnails: the app's picture inside the round badge (monogram underneath until it loads) */
+  .item .mk { position: relative; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  .item .mk img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center top; border-radius: 50%; opacity: 0; transform: scale(1.15); transition: opacity .5s var(--eq), transform .5s var(--eq); }
+  .item .mk img.in { opacity: 1; transform: scale(1); }
+  .item .mk.wait::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 1.5px solid transparent; border-top-color: var(--lime); animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .thumbframe { position: fixed; right: 0; bottom: 0; width: 1280px; height: 800px; border: 0; transform: scale(.02); transform-origin: 100% 100%; opacity: .01; pointer-events: none; z-index: 0; }
 
   /* list */
@@ -261,7 +258,7 @@
 </head>
 <body>
 <!-- app version: bump with every release -->
-<div id="appVersion" aria-label="Version">v9</div>
+<div id="appVersion" aria-label="Version">v10</div>
 <div class="fog"></div>
 <canvas id="grain" width="480" height="270" aria-hidden="true"></canvas>
 
@@ -618,11 +615,11 @@
       });
     } catch (e) { data = null; }
     if (data) { thumbs.set(key, data); idb.set(key, data, 'thumbs'); paintThumb(key, data); }
-    else { thumbFail.add(key); document.querySelectorAll(`.thumb[data-key="${CSS.escape(key)}"]`).forEach(el => el.classList.remove('wait')); }
+    else { thumbFail.add(key); document.querySelectorAll(`.mk[data-key="${CSS.escape(key)}"]`).forEach(el => el.classList.remove('wait')); }
     thumbBusy = false; setTimeout(nextThumb, 150);
   }
   function paintThumb(key, data) {
-    document.querySelectorAll(`.thumb[data-key="${CSS.escape(key)}"]`).forEach(el => {
+    document.querySelectorAll(`.mk[data-key="${CSS.escape(key)}"]`).forEach(el => {
       el.classList.remove('wait'); el.insertAdjacentHTML('beforeend', `<img alt="" src="${data}" onload="this.classList.add('in')">`);
     });
   }
@@ -941,13 +938,8 @@
       : main ? `<a href="${esc(main)}" target="_blank" rel="noopener">${esc(i.name)}</a>` : esc(i.name);
 
     const th = thumbFor(i);
-    const thumbInner = th.src ? `<img alt="" src="${th.src}" onload="this.classList.add('in')">` : '';
-    const thumbOpen = i.origin === 'folder' ? `<button class="thumb${th.pending ? ' wait' : ''}" data-act="file" data-key="${esc(th.key || '')}" aria-label="Open ${esc(i.name)}" tabindex="-1">`
-      : main ? `<a class="thumb${th.pending ? ' wait' : ''}" href="${esc(main)}" target="_blank" rel="noopener" data-key="${esc(th.key || '')}" aria-label="Open ${esc(i.name)}" tabindex="-1">` : `<div class="thumb" data-key="">`;
-    const thumbClose = i.origin === 'folder' ? '</button>' : main ? '</a>' : '</div>';
     return `<article class="item gls rise${i.isPinned ? ' pinned' : ''}${i.isHidden ? ' hid' : ''}" style="--i:${Math.min(n, 14)}" data-id="${esc(i.id)}">
-      ${thumbOpen}<span class="ph" aria-hidden="true">${esc(i.mark || monogram(i.name))}</span>${thumbInner}${thumbClose}
-      <div class="mk ${mk}" aria-hidden="true">${esc(i.mark || monogram(i.name))}</div>
+      <div class="mk ${mk}${th.pending ? ' wait' : ''}" data-key="${esc(th.key || '')}" aria-hidden="true">${esc(i.mark || monogram(i.name))}${th.src ? `<img alt="" src="${th.src}" onload="this.classList.add('in')">` : ''}</div>
       <div class="tx"><b>${title}</b><em>${meta.join('')}</em></div>
       ${openBtn}
       ${i.description ? `<p class="desc">${esc(i.description)}</p>` : ''}
