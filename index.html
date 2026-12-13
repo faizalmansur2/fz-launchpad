@@ -161,6 +161,17 @@
   .grow em { font-style: normal; font-size: 12px; color: rgba(10,12,11,.5); }
   .ghint { padding: 14px; font-size: 14px; color: rgba(10,12,11,.6); }
 
+  /* thumbnails */
+  .thumb { grid-column: 1 / -1; position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; margin: -2px 0 8px; border-radius: 20px; overflow: hidden;
+    background: radial-gradient(120% 90% at 30% 0%, rgba(227,243,90,.10), transparent 60%), linear-gradient(180deg, #151816, #0d0f0e); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+  .thumb .ph { position: absolute; inset: 0; display: grid; place-items: center; font: 300 44px var(--sans); letter-spacing: -1.5px; color: var(--ink-12); }
+  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; opacity: 0; transform: scale(1.02); transition: opacity .6s var(--eq), transform .6s var(--eq); }
+  .thumb img.in { opacity: 1; transform: none; }
+  .item:hover .thumb img.in { transform: scale(1.03); }
+  .thumb.wait::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(243,242,233,.06) 50%, transparent 70%); background-size: 220% 100%; animation: sheen 1.6s linear infinite; }
+  @keyframes sheen { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+  .thumbframe { position: fixed; right: 0; bottom: 0; width: 1280px; height: 800px; border: 0; transform: scale(.02); transform-origin: 100% 100%; opacity: .01; pointer-events: none; z-index: 0; }
+
   /* list */
   .sec { display: flex; align-items: baseline; gap: 10px; margin: 24px 4px 12px; }
   .sec .n { font: 400 12px var(--mono); color: var(--ink-35); }
@@ -250,7 +261,7 @@
 </head>
 <body>
 <!-- app version: bump with every release -->
-<div id="appVersion" aria-label="Version">v8</div>
+<div id="appVersion" aria-label="Version">v9</div>
 <div class="fog"></div>
 <canvas id="grain" width="480" height="270" aria-hidden="true"></canvas>
 
@@ -277,6 +288,7 @@
         <button role="menuitem" data-act="folder" id="folderMenuBtn">Choose HTML folder…</button>
         <button role="menuitem" data-act="files">Add HTML files…</button>
         <button role="menuitem" data-act="refresh">Refresh GitHub list</button>
+        <button role="menuitem" data-act="thumbs">Refresh pictures</button>
         <button role="menuitem" data-act="versions" id="versionsBtn">Show older HTML versions</button>
         <button role="menuitem" data-act="toggleHidden" id="toggleHiddenBtn">Show hidden items</button>
         <hr>
@@ -342,6 +354,7 @@
     <label id="urlRow">Link <small>The address that opens when you click it</small><input type="url" name="url" placeholder="https://…"></label>
     <label>Category <select name="category"></select></label>
     <label>Description <small>Optional</small><textarea name="description" maxlength="240"></textarea></label>
+    <label id="picRow">Picture <small>Optional · your own screenshot replaces the automatic preview</small><input type="file" name="pic" accept="image/*" style="padding-top:11px"></label>
     <div class="sheet-acts">
       <button type="button" class="ghost" id="dlgDelete">Remove</button>
       <button type="submit" class="main" id="dlgSave">Save link</button>
@@ -392,8 +405,9 @@
   // the chosen HTML folder is kept in IndexedDB (a folder handle can't go in localStorage)
   const idb = {
     db: null,
-    open() { return this.db || (this.db = new Promise((res, rej) => { const r = indexedDB.open('fz-launchpad', 2); r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv'); if (!d.objectStoreNames.contains('files')) d.createObjectStore('files'); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); })); },
-    async get(k) { const db = await this.open(); return new Promise(res => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); r.onerror = () => res(undefined); }); },
+    open() { return this.db || (this.db = new Promise((res, rej) => { const r = indexedDB.open('fz-launchpad', 3); r.onupgradeneeded = () => { const d = r.result; for (const st of ['kv', 'files', 'thumbs']) if (!d.objectStoreNames.contains(st)) d.createObjectStore(st); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); })); },
+    async all(st) { const db = await this.open(); return new Promise(res => { const out = new Map(); const r = db.transaction(st).objectStore(st).openCursor(); r.onsuccess = () => { const c = r.result; if (c) { out.set(c.key, c.value); c.continue(); } else res(out); }; r.onerror = () => res(out); }); },
+    async get(k, st = 'kv') { const db = await this.open(); return new Promise(res => { const r = db.transaction(st).objectStore(st).get(k); r.onsuccess = () => res(r.result); r.onerror = () => res(undefined); }); },
     async set(k, v, st = 'kv') { const db = await this.open(); return new Promise(res => { const tx = db.transaction(st, 'readwrite'); tx.objectStore(st).put(v, k); tx.oncomplete = () => res(true); tx.onerror = () => res(false); tx.onabort = () => res(false); }); },
     async del(k, st = 'kv') { const db = await this.open(); return new Promise(res => { const tx = db.transaction(st, 'readwrite'); tx.objectStore(st).delete(k); tx.oncomplete = () => res(true); tx.onerror = () => res(false); }); },
     async getFile(k) { const db = await this.open(); return new Promise(res => { const r = db.transaction('files').objectStore('files').get(k); r.onsuccess = () => res(r.result); r.onerror = () => res(undefined); }); },
@@ -534,6 +548,90 @@
     source = 'html'; cat = 'All'; animateList = true; setStatus(fail ? `${fail} file${fail === 1 ? '' : 's'} could not be saved (browser storage full?)` : '', !!fail); render();
     toast(ok ? `Added ${ok} HTML file${ok === 1 ? '' : 's'}` : 'No HTML files in that selection');
   }
+
+  // ---------- thumbnails: a picture of each app, made once in a hidden sandboxed frame and kept in this browser ----------
+  let thumbs = new Map();            // key -> JPEG data URL
+  const thumbFail = new Set(), thumbQ = [], thumbQueued = new Set();
+  let thumbBusy = false;
+  const autoThumbKey = i => i.origin === 'folder' ? `auto:${i.fileId}|${Date.parse(i.pushed) || 0}` : i.pages ? `auto:${i.pages}|${i.pushed || ''}` : null;
+  function thumbFor(i) {
+    const m = thumbs.get('manual:' + i.id); if (m) return { src: m };
+    const k = autoThumbKey(i); if (!k) return { src: null };
+    if (thumbs.has(k)) return { src: thumbs.get(k) };
+    if (!thumbFail.has(k) && !thumbQueued.has(k)) { thumbQueued.add(k); thumbQ.push({ key: k, item: i }); setTimeout(nextThumb, 300); }
+    return { src: null, key: k, pending: !thumbFail.has(k) };
+  }
+  // runs inside the sandboxed preview frame: keeps WebGL pixels readable, gives storage a stand-in, then takes the picture
+  function thumbHook(KEY) {
+    var gc = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (t, o) { if (/webgl/i.test(t)) o = Object.assign({}, o || {}, { preserveDrawingBuffer: true }); return gc.call(this, t, o); };
+    function mem() { var m = {}; return { getItem: function (k) { return k in m ? m[k] : null; }, setItem: function (k, v) { m[k] = String(v); }, removeItem: function (k) { delete m[k]; }, clear: function () { m = {}; }, key: function (n) { return Object.keys(m)[n] || null; }, get length() { return Object.keys(m).length; } }; }
+    ['localStorage', 'sessionStorage'].forEach(function (n) { try { window[n].length; } catch (e) { try { Object.defineProperty(window, n, { value: mem(), configurable: true }); } catch (_) {} } });
+    var sent = false;
+    function send(d) { if (sent) return; sent = true; parent.postMessage({ fzThumb: KEY, data: d || null }, '*'); }
+    function fromCanvas() {
+      var c = [].slice.call(document.querySelectorAll('canvas')).sort(function (a, b) { return b.width * b.height - a.width * a.height; })[0];
+      if (!c) return send(null);
+      try { var o = document.createElement('canvas'); o.width = 640; o.height = 400; var g = o.getContext('2d'); g.fillStyle = getComputedStyle(document.body).backgroundColor || '#111'; g.fillRect(0, 0, 640, 400); g.drawImage(c, 0, 0, 640, 400); send(o.toDataURL('image/jpeg', 0.8)); } catch (e) { send(null); }
+    }
+    function shoot() {
+      var s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js';
+      s.onload = function () {
+        var bg = getComputedStyle(document.body).backgroundColor; if (!bg || bg === 'rgba(0, 0, 0, 0)') bg = getComputedStyle(document.documentElement).backgroundColor; if (!bg || bg === 'rgba(0, 0, 0, 0)') bg = '#ffffff';
+        window.htmlToImage.toJpeg(document.body, { quality: 0.8, width: innerWidth, height: innerHeight, canvasWidth: 640, canvasHeight: 400, skipFonts: true, backgroundColor: bg })
+          .then(function (d) { d && d.length > 3000 ? send(d) : fromCanvas(); }, fromCanvas);
+      };
+      s.onerror = fromCanvas; document.head.appendChild(s);
+    }
+    if (document.readyState === 'complete') setTimeout(shoot, 2500); else addEventListener('load', function () { setTimeout(shoot, 2500); });
+  }
+  async function htmlForThumb(i) {
+    if (i.origin === 'folder') {
+      const id = i.fileId;
+      if (id.startsWith('gdrive:')) return { html: await (await gapi(`files/${id.slice(7)}?alt=media`)).text() };
+      if (id.startsWith('stored:')) return { html: await (await idb.getFile(id)).blob.text() };
+      for (const fo of folders) { const f = fo.files.find(x => `file:${fo.id}/${x.path}` === id); if (f) return { html: await (await f.handle.getFile()).text() }; }
+      throw new Error('missing');
+    }
+    const r = await fetch(i.pages, { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status);
+    return { html: await r.text(), base: i.pages };
+  }
+  async function nextThumb() {
+    if (thumbBusy || !thumbQ.length) return;
+    thumbBusy = true;
+    const { key, item } = thumbQ.shift();
+    let data = null;
+    try {
+      const { html, base } = await htmlForThumb(item);
+      const head = (base ? `<base href="${base}">` : '') + `<script>(${thumbHook.toString()})(${JSON.stringify(key)});<\/script>`;
+      const m = html.match(/<head[^>]*>/i), d = html.match(/<!doctype[^>]*>/i);
+      const doc = m ? html.slice(0, m.index + m[0].length) + head + html.slice(m.index + m[0].length)
+        : d ? html.slice(0, d.index + d[0].length) + head + html.slice(d.index + d[0].length) : head + html;
+      const fr = document.createElement('iframe');
+      fr.setAttribute('sandbox', 'allow-scripts'); fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1; fr.className = 'thumbframe';
+      data = await new Promise(res => {
+        const done = v => { removeEventListener('message', on); clearTimeout(t); fr.remove(); res(v); };
+        const on = e => { if (e.source === fr.contentWindow && e.data && e.data.fzThumb === key) done(e.data.data); };
+        const t = setTimeout(() => done(null), 12000);
+        addEventListener('message', on);
+        fr.srcdoc = doc; document.body.appendChild(fr);
+      });
+    } catch (e) { data = null; }
+    if (data) { thumbs.set(key, data); idb.set(key, data, 'thumbs'); paintThumb(key, data); }
+    else { thumbFail.add(key); document.querySelectorAll(`.thumb[data-key="${CSS.escape(key)}"]`).forEach(el => el.classList.remove('wait')); }
+    thumbBusy = false; setTimeout(nextThumb, 150);
+  }
+  function paintThumb(key, data) {
+    document.querySelectorAll(`.thumb[data-key="${CSS.escape(key)}"]`).forEach(el => {
+      el.classList.remove('wait'); el.insertAdjacentHTML('beforeend', `<img alt="" src="${data}" onload="this.classList.add('in')">`);
+    });
+  }
+  function resizeImage(file) {
+    return new Promise((res, rej) => { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = 640; c.height = 400;
+      const g = c.getContext('2d'), sc = Math.max(640 / img.width, 400 / img.height); g.drawImage(img, (640 - img.width * sc) / 2, 0, img.width * sc, img.height * sc);
+      URL.revokeObjectURL(img.src); res(c.toDataURL('image/jpeg', 0.82)); }; img.onerror = rej; img.src = URL.createObjectURL(file); });
+  }
+
   // ---------- Google Drive ----------
   const saveDrive = () => store.set(GDRIVE_KEY, { folderId: drive.folderId, folderName: drive.folderName });
   let gisLoading = null, tokenClient = null;
@@ -669,13 +767,18 @@
       htmlFiles.push({ fileId: f.key, file: f.name, where: 'Saved in this browser', cat: 'Added files', modified: f.modified || Date.now(), storedFile: true });
     const groups = new Map();
     for (const f of htmlFiles) { const v = parseVersion(f.file); const g = groups.get(v.key) || { base: v.base, list: [] }; g.list.push({ ...f, v }); groups.set(v.key, g); }
+    const htmlSources = new Set(htmlFiles.map(f => f.cat));
     for (const [key, g] of groups) {
       g.list.sort(newerFirst);
-      const shown = showAllVersions ? g.list : g.list.slice(0, 1);
+      const srcCats = [...new Set(g.list.map(f => f.cat))];
+      // filtering by one folder / Drive: show the newest copy that lives there
+      const pool = htmlSources.has(cat) ? g.list.filter(f => f.cat === cat) : g.list;
+      if (!pool.length) continue;
+      const shown = showAllVersions ? pool : pool.slice(0, 1);
       shown.forEach((f, k) => items.push({
         id: showAllVersions && k ? 'html:' + key + '|' + f.fileId : 'html:' + key,
         fileId: f.fileId, name: g.base, verLabel: f.v.label, older: k === 0 ? g.list.length - 1 : 0, isOld: k > 0,
-        description: '', category: f.cat, path: f.where, pushed: new Date(f.modified).toISOString(), origin: 'folder', storedFile: !!f.storedFile }));
+        description: '', category: f.cat, cats: srcCats, path: f.where, pushed: new Date(f.modified).toISOString(), origin: 'folder', storedFile: !!f.storedFile }));
     }
     return items.map(it => {
       const e = local.edits[it.id], m = e ? { ...it, ...e } : it;
@@ -698,7 +801,8 @@
     for (let k = 0; k < Math.max(va.length, vb.length); k++) { const d = (vb[k] ?? -1) - (va[k] ?? -1); if (d) return d; }
     return (b.v.copy - a.v.copy) || (b.modified - a.modified);
   }
-  function categories(items) { const s = new Set(config.categories || []); items.forEach(i => i.category && s.add(i.category)); return [...s]; }
+  function categories(items) { const s = new Set(config.categories || []); items.forEach(i => { if (i.category) s.add(i.category); (i.cats || []).forEach(c => s.add(c)); }); return [...s]; }
+  const inCat = (i, c) => c === 'All' || i.category === c || (i.cats || []).includes(c);
   function monogram(name) {
     const w = String(name).replace(/[^A-Za-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(x => !/^(the|and|of|a|for|fz)$/i.test(x));
     if (!w.length) return 'FZ';
@@ -742,16 +846,18 @@
     } else lp.style.display = 'none';
 
     // categories
-    const cats = categories(inSource).filter(c => inSource.some(i => i.category === c));
+    // counts per folder must not depend on the folder currently chosen
+    const all4count = cat === 'All' ? inSource : (() => { const keep = cat; cat = 'All'; const r = buildItems().filter(i => (showHidden || !i.isHidden) && (source === 'all' || i.src.has(source))); cat = keep; return r; })();
+    const cats = categories(all4count).filter(c => all4count.some(i => inCat(i, c)));
     if (cat !== 'All' && !cats.includes(cat)) cat = 'All';
     $('#cats').innerHTML = ['All', ...cats].map(c => {
-      const cnt = c === 'All' ? inSource.length : inSource.filter(i => i.category === c).length;
+      const cnt = c === 'All' ? all4count.length : all4count.filter(i => inCat(i, c)).length;
       return `<button class="gls" aria-pressed="${cat === c}" data-cat="${esc(c)}">${esc(c)} <span class="n">${cnt}</span></button>`;
     }).join('');
 
     // the list
     const q = query.trim().toLowerCase();
-    const shown = inSource.filter(i => (cat === 'All' || i.category === cat) && (!q || [i.name, i.description, i.category, i.repo, i.path, i.verLabel].join(' ').toLowerCase().includes(q)));
+    const shown = inSource.filter(i => inCat(i, cat) && (!q || [i.name, i.description, i.category, i.repo, i.path, i.verLabel].join(' ').toLowerCase().includes(q)));
     const sortFn = (a, b) => (b.pushed || '').localeCompare(a.pushed || '') || a.name.localeCompare(b.name);
     let html = '', idx = 0;
     const sec = (t, list) => `<div class="sec"><span class="cap">${esc(t)}</span><span class="n">${String(list.length).padStart(2, '0')}</span></div><div class="grid">${list.map(i => card(i, idx++)).join('')}</div>`;
@@ -834,7 +940,13 @@
     const title = i.origin === 'folder' ? `<button data-act="file" style="font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis">${esc(i.name)}</button>`
       : main ? `<a href="${esc(main)}" target="_blank" rel="noopener">${esc(i.name)}</a>` : esc(i.name);
 
+    const th = thumbFor(i);
+    const thumbInner = th.src ? `<img alt="" src="${th.src}" onload="this.classList.add('in')">` : '';
+    const thumbOpen = i.origin === 'folder' ? `<button class="thumb${th.pending ? ' wait' : ''}" data-act="file" data-key="${esc(th.key || '')}" aria-label="Open ${esc(i.name)}" tabindex="-1">`
+      : main ? `<a class="thumb${th.pending ? ' wait' : ''}" href="${esc(main)}" target="_blank" rel="noopener" data-key="${esc(th.key || '')}" aria-label="Open ${esc(i.name)}" tabindex="-1">` : `<div class="thumb" data-key="">`;
+    const thumbClose = i.origin === 'folder' ? '</button>' : main ? '</a>' : '</div>';
     return `<article class="item gls rise${i.isPinned ? ' pinned' : ''}${i.isHidden ? ' hid' : ''}" style="--i:${Math.min(n, 14)}" data-id="${esc(i.id)}">
+      ${thumbOpen}<span class="ph" aria-hidden="true">${esc(i.mark || monogram(i.name))}</span>${thumbInner}${thumbClose}
       <div class="mk ${mk}" aria-hidden="true">${esc(i.mark || monogram(i.name))}</div>
       <div class="tx"><b>${title}</b><em>${meta.join('')}</em></div>
       ${openBtn}
@@ -870,6 +982,7 @@
     f.category.value = it?.category || (cat !== 'All' ? cat : 'Tools');
     const isLocal = !it || it.origin === 'local';
     $('#urlRow').hidden = !isLocal; f.url.required = isLocal; f.url.value = it?.url || '';
+    $('#picRow').hidden = !it; f.pic.value = '';
     $('#dlgTitle').textContent = it ? 'Edit link' : 'Add link';
     $('#dlgSave').textContent = it ? 'Save changes' : 'Add link';
     const del = $('#dlgDelete'); del.hidden = !it;
@@ -877,6 +990,9 @@
     $('#dlg').showModal(); f.name.focus();
   }
   $('#dlgForm').addEventListener('submit', e => {
+    const pic = e.target.pic.files[0], picFor = editingId;
+    if (pic && picFor) resizeImage(pic).then(d => { thumbs.set('manual:' + picFor, d); idb.set('manual:' + picFor, d, 'thumbs'); render(); }).catch(() => toast('That picture could not be read'));
+    e.target.pic.value = '';
     const f = e.target, data = { name: f.name.value.trim(), category: f.category.value, description: f.description.value.trim() };
     if (!data.name) { e.preventDefault(); return; }
     if (!editingId) { local.added.push({ id: 'local:' + Date.now().toString(36), url: f.url.value.trim(), ...data }); toast(`Added ${data.name}`); }
@@ -969,6 +1085,10 @@
     if (act === 'folder') addFolder();
     if (act === 'files') pickFiles();
     if (act === 'refresh') { setStatus('Checking GitHub…'); await loadRepos(true); if (repoSource === 'live') { setStatus(''); toast('GitHub list refreshed'); } render(); }
+    if (act === 'thumbs') {
+      for (const k of [...thumbs.keys()]) if (k.startsWith('auto:')) { thumbs.delete(k); idb.del(k, 'thumbs'); }
+      thumbFail.clear(); thumbQueued.clear(); thumbQ.length = 0; render(); toast('Making new pictures…');
+    }
     if (act === 'versions') { showAllVersions = !showAllVersions; source = 'html'; animateList = true; render(); }
     if (act === 'toggleHidden') { showHidden = !showHidden; animateList = true; render(); }
     if (act === 'import') $('#fileIn').click();
@@ -999,6 +1119,7 @@
     await loadConfig();
     await initFolders();
     try { stored = await idb.listFiles(); } catch {}
+    try { thumbs = await idb.all('thumbs'); } catch {}
     initDrive();
     render();
     await loadRepos(false);
