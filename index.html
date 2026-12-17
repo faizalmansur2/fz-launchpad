@@ -177,12 +177,35 @@
   .note-st .lnk { height: 24px; padding: 0 9px; }
   .lnk.on { background: var(--lime); color: var(--screen); }
   .note-head .sp { flex: 1; }
-  #noteText { width: 100%; min-height: 58vh; resize: vertical; border: 0; outline: 0; border-radius: 22px; padding: 18px 20px;
+  #noteText { width: 100%; min-height: 38vh; resize: vertical; border: 0; outline: 0; border-radius: 22px; padding: 18px 20px;
     background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); color: var(--ink); caret-color: var(--lime);
     font: 400 15px/1.6 var(--mono); tab-size: 4; }
   #noteText:focus { box-shadow: inset 0 0 0 1px rgba(227,243,90,.4); }
   #noteText::placeholder { color: var(--ink-35); font-family: var(--sans); }
   .note-foot { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--ink-40); padding: 0 6px; }
+
+  /* transfer */
+  .xfer { margin-top: 12px; }
+  .xfer .note-head label.lnk { cursor: pointer; } .xfer .note-head label.lnk input { accent-color: var(--lime); margin-right: 4px; }
+  .drop { border: 1.5px dashed var(--ink-12); border-radius: 22px; padding: 18px; text-align: center; font-size: 13px; color: var(--ink-50); transition: background-color .2s var(--eq), border-color .2s var(--eq); }
+  .drop.on { border-color: var(--lime); background: var(--lime-14); color: var(--ink); }
+  .xlist { display: grid; gap: 6px; }
+  .xrow { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 10px; border-radius: 20px; background: rgba(0,0,0,.22); box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); }
+  .xic { width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; background: var(--lime-14); color: var(--lime); flex: none; }
+  .xic svg { width: 16px; height: 16px; }
+  .xtx { flex: 1; min-width: 0; } .xtx b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .xtx em { display: flex; align-items: center; gap: 8px; font-style: normal; font-size: 12px; color: var(--ink-45); }
+  .bar1 { width: 120px; height: 4px; border-radius: 2px; background: var(--ink-12); overflow: hidden; } .bar1 i { display: block; height: 100%; background: var(--lime); transition: width .2s linear; }
+  .xempty { font-size: 13px; color: var(--ink-40); padding: 4px 8px; }
+  .xf-note { font-size: 14px; line-height: 1.5; color: rgba(10,12,11,.75); }
+  .xf-list { list-style: none; max-height: 160px; overflow: auto; display: grid; gap: 4px; font-size: 14px; font-weight: 500; }
+  .xf-list li { padding: 8px 12px; border-radius: 14px; background: rgba(10,12,11,.07); display: flex; gap: 8px; justify-content: space-between; }
+  .xf-list li em { font-style: normal; font-weight: 400; color: rgba(10,12,11,.5); white-space: nowrap; }
+  .xf-list li.risk { background: rgba(192,57,43,.16); box-shadow: inset 0 0 0 1px rgba(192,57,43,.45); }
+  .xf-risk { font-size: 13px; font-weight: 500; color: #8e2a1f; }
+  .xf-check { display: flex !important; gap: 10px; align-items: flex-start; font-size: 14px !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--screen) !important; font-weight: 500; }
+  .xf-check input { width: 18px; height: 18px; margin-top: 1px; accent-color: #0a0c0b; box-shadow: none; padding: 0; flex: none; }
+  .sheet-acts .main[disabled] { opacity: .35; cursor: default; }
 
   /* list */
   .sec { display: flex; align-items: baseline; gap: 10px; margin: 24px 4px 12px; }
@@ -273,7 +296,7 @@
 </head>
 <body>
 <!-- app version: bump with every release -->
-<div id="appVersion" aria-label="Version">v11</div>
+<div id="appVersion" aria-label="Version">v12</div>
 <div class="fog"></div>
 <canvas id="grain" width="480" height="270" aria-hidden="true"></canvas>
 
@@ -374,6 +397,21 @@
   </form>
 </dialog>
 
+<input type="file" id="xferIn" multiple hidden>
+<dialog id="dlgXfer">
+  <form method="dialog" onsubmit="return false">
+    <div class="grab"></div>
+    <div class="sheet-head"><h3>Before you upload</h3></div>
+    <p class="xf-note">Transfer is for <b>personal and app-development files</b>. Company documents, drawings, customer or supplier data and anything confidential (such as CARRY material) should not go to your personal Google Drive.</p>
+    <ul class="xf-list" id="xfList"></ul>
+    <p class="xf-risk" id="xfRisk" hidden></p>
+    <label class="xf-check"><input type="checkbox" id="xfOk"> These files are mine and contain no confidential or company data</label>
+    <div class="sheet-acts">
+      <button type="button" class="ghost" id="xfCancel" style="color:var(--screen)">Cancel</button>
+      <button type="button" class="main" id="xfGo" disabled>Upload</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="dlgDrive">
   <form method="dialog">
     <div class="grab"></div>
@@ -737,6 +775,114 @@
     if (ta.value !== note.text) { const p = ta.selectionStart; ta.value = note.text; try { ta.setSelectionRange(p, p); } catch {} }
     countNote(); noteStatus();
   }
+
+  // ---------- Transfer: files moved between computers through a Launchpad-made folder in Google Drive ----------
+  const XFER_KEY = 'fz-launchpad-xfer-v1', XFER_FOLDER = 'FZ Launchpad Transfer', XFER_DAYS = 7;
+  let xfer = Object.assign({ folderId: '', auto: true }, store.get(XFER_KEY, {}));
+  let xferFiles = [], xferState = 'idle', xferBusy = new Map(); // busy: name -> progress 0..1
+  const saveXfer = () => store.set(XFER_KEY, { folderId: xfer.folderId, auto: xfer.auto });
+  const fmtSize = b => b == null ? '' : b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(0) + ' KB' : b < 1073741824 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1073741824).toFixed(2) + ' GB';
+  // names that look like company or confidential material get a stronger warning
+  const RISKY = /(confiden|internal|restricted|secret|continental|conti\b|carry|korbach|\bsap\b|drawing|layout|capex|budget|salary|payroll|customer|supplier|contract|tender|quotation|quote|po[-_ ]?\d|invoice|eplan|\.zw1$|\.dwg$|\.dxf$|\.step$|\.stp$|\.xlsx?$|\.xlsm$|\.docx?$|\.pptx?$|\.msg$|\.pdf$)/i;
+  async function xferFolder() {
+    if (xfer.folderId) {
+      try { const m = await (await gapi(`files/${xfer.folderId}?fields=id,trashed`)).json(); if (!m.trashed) return xfer.folderId; } catch (e) { if (e.message === 'signin') throw e; }
+    }
+    const q = encodeURIComponent(`name = '${XFER_FOLDER}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false and 'me' in owners`);
+    const d = await (await gapi(`files?q=${q}&fields=files(id)&pageSize=1`)).json();
+    if (d.files && d.files[0]) xfer.folderId = d.files[0].id;
+    else {
+      const r = await gsend('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: XFER_FOLDER, mimeType: 'application/vnd.google-apps.folder' }) });
+      xfer.folderId = (await r.json()).id;
+    }
+    saveXfer(); return xfer.folderId;
+  }
+  async function xferList() {
+    if (!haveToken()) { xferState = 'signin'; paintXfer(); return; }
+    xferState = 'loading'; paintXfer();
+    try {
+      const id = await xferFolder();
+      const q = encodeURIComponent(`'${id}' in parents and trashed = false`);
+      const d = await (await gapi(`files?q=${q}&fields=files(id,name,size,createdTime,mimeType)&orderBy=createdTime desc&pageSize=200`)).json();
+      xferFiles = d.files || [];
+      if (xfer.auto) {
+        const old = xferFiles.filter(f => Date.now() - Date.parse(f.createdTime) > XFER_DAYS * 864e5);
+        for (const f of old) { try { await gsend(`https://www.googleapis.com/drive/v3/files/${f.id}`, { method: 'DELETE' }); } catch {} }
+        if (old.length) { xferFiles = xferFiles.filter(f => !old.includes(f)); toast(`${old.length} old transfer file${old.length === 1 ? '' : 's'} deleted`); }
+      }
+      xferState = 'ready';
+    } catch (e) { xferState = e.message === 'signin' ? 'signin' : 'error'; }
+    paintXfer();
+  }
+  function paintXfer() {
+    const st = $('#xferStatus'), list = $('#xferList'); if (!st || !list) return;
+    $('#xferAuto').checked = !!xfer.auto;
+    st.innerHTML = {
+      idle: '', loading: '<i class="dot" style="background:var(--amber)"></i>Checking Google Drive…',
+      ready: `<i class="dot" style="background:var(--lime)"></i>${xferFiles.length} file${xferFiles.length === 1 ? '' : 's'} in Google Drive`,
+      error: '<i class="dot" style="background:var(--danger)"></i>Could not reach Google Drive <button class="lnk" data-xf="refresh">Retry</button>',
+      signin: '<i class="dot" style="background:var(--ink-35)"></i><button class="lnk on" data-xf="signin">Sign in to use Transfer</button>',
+    }[xferState];
+    const busy = [...xferBusy].map(([n, p]) => `<div class="xrow"><span class="xic">${ICON.plus}</span><div class="xtx"><b>${esc(n)}</b><em><span class="bar1"><i style="width:${Math.round(p * 100)}%"></i></span> ${Math.round(p * 100)}%</em></div></div>`).join('');
+    const rows = xferFiles.map(f => {
+      const age = (Date.now() - Date.parse(f.createdTime)) / 864e5;
+      const left = xfer.auto ? ` · deletes in ${Math.max(0, Math.ceil(XFER_DAYS - age))} d` : '';
+      return `<div class="xrow" data-fid="${esc(f.id)}"><span class="xic">${ICON.folder}</span>
+        <div class="xtx"><b title="${esc(f.name)}">${esc(f.name)}</b><em>${fmtSize(+f.size)} · ${ago(f.createdTime)}${left}</em></div>
+        <button class="lnk" data-xf="get">Download</button><button class="mini" data-xf="del" title="Delete from Drive" aria-label="Delete ${esc(f.name)}">×</button></div>`;
+    }).join('');
+    list.innerHTML = busy + rows || (xferState === 'ready' ? '<p class="xempty">Nothing here yet.</p>' : '');
+  }
+  // the reminder before anything goes up
+  let xferPending = [];
+  function xferAsk(files) {
+    if (!files.length) return;
+    if (!haveToken()) { driveSignIn(() => { notePull(); xferList().then(() => xferAsk(files)); }); return; }
+    xferPending = files;
+    const risky = files.filter(f => RISKY.test(f.name));
+    $('#xfList').innerHTML = files.map(f => `<li${RISKY.test(f.name) ? ' class="risk"' : ''}>${esc(f.name)} <em>${fmtSize(f.size)}</em></li>`).join('');
+    $('#xfRisk').hidden = !risky.length;
+    $('#xfRisk').textContent = risky.length ? `${risky.length === 1 ? 'This name looks' : 'These names look'} like work material (marked above). Only continue if ${risky.length === 1 ? 'it is' : 'they are'} yours and not confidential.` : '';
+    $('#xfOk').checked = false; $('#xfGo').disabled = true;
+    $('#dlgXfer').showModal();
+  }
+  async function xferUpload(files) {
+    let folder;
+    try { folder = await xferFolder(); } catch (e) { toast(e.message === 'signin' ? 'Sign in to Google first' : 'Could not reach Google Drive'); return; }
+    for (const f of files) {
+      xferBusy.set(f.name, 0); paintXfer();
+      try {
+        const init = await gsend('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,createdTime', {
+          method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': f.type || 'application/octet-stream', 'X-Upload-Content-Length': String(f.size) },
+          body: JSON.stringify({ name: f.name, parents: [folder] }) });
+        const loc = init.headers.get('Location'); if (!loc) throw new Error('no upload address');
+        const meta = await new Promise((res, rej) => {
+          const x = new XMLHttpRequest(); x.open('PUT', loc);
+          x.upload.onprogress = e => { if (e.lengthComputable) { xferBusy.set(f.name, e.loaded / e.total); paintXfer(); } };
+          x.onload = () => x.status < 300 ? res(JSON.parse(x.responseText || '{}')) : rej(new Error('Upload failed (' + x.status + ')'));
+          x.onerror = () => rej(new Error('Network error')); x.send(f);
+        });
+        xferFiles.unshift({ id: meta.id, name: meta.name || f.name, size: meta.size || f.size, createdTime: meta.createdTime || new Date().toISOString() });
+        toast(`Uploaded ${f.name}`);
+      } catch (e) { toast(`${f.name}: ${e.message === 'signin' ? 'sign in again' : e.message}`); }
+      xferBusy.delete(f.name); xferState = 'ready'; paintXfer();
+    }
+  }
+  async function xferDownload(id) {
+    const f = xferFiles.find(x => x.id === id); if (!f) return;
+    try {
+      toast(`Downloading ${f.name}…`);
+      const blob = await (await gapi(`files/${id}?alt=media`)).blob();
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    } catch (e) { toast(e.message === 'signin' ? 'Sign in to Google first' : 'Download failed'); }
+  }
+  async function xferDelete(id) {
+    const f = xferFiles.find(x => x.id === id); if (!f || !confirm(`Delete “${f.name}” from Google Drive?`)) return;
+    try { await gsend(`https://www.googleapis.com/drive/v3/files/${id}`, { method: 'DELETE' }); xferFiles = xferFiles.filter(x => x !== f); paintXfer(); toast('Deleted'); }
+    catch (e) { toast(e.message === 'signin' ? 'Sign in to Google first' : 'Could not delete'); }
+  }
+
   function notePanel() {
     return `<section class="note gls rise">
       <div class="note-head"><span class="cap">Note</span><span class="note-st" id="noteStatus"></span><span class="sp"></span>
@@ -744,6 +890,13 @@
         <button class="lnk" data-nt="paste">Paste</button><button class="lnk" data-nt="copy">Copy all</button><button class="lnk" data-nt="clear">Clear</button></div>
       <textarea id="noteText" spellcheck="false" placeholder="Type or paste anything here: links, part numbers, a message to finish later… It follows you to any computer or phone where you open the Launchpad and sign in to Google."></textarea>
       <div class="note-foot"><span id="noteCount"></span><span>Saved as “${NOTE_FILE}” in your Google Drive</span></div>
+    </section>
+    <section class="note xfer gls rise" style="--i:1" id="xfer">
+      <div class="note-head"><span class="cap">Transfer</span><span class="note-st" id="xferStatus"></span><span class="sp"></span>
+        <label class="lnk" title="Delete transfer files after 7 days"><input type="checkbox" id="xferAuto"> Auto-delete after 7 days</label>
+        <button class="btn-ink" data-xf="pick" style="height:36px">${ICON.plus}Upload files</button></div>
+      <div class="drop" id="xferDrop">Drop files here, or use <b>Upload files</b>. Personal and app-development files only. They go to “${XFER_FOLDER}” in your Google Drive.</div>
+      <div id="xferList" class="xlist"></div>
     </section>`;
   }
 
@@ -944,7 +1097,7 @@
     if (isNotes) {
       $('#totalLabel').textContent = 'My note';
       $('#chip').textContent = note.edited ? `edited ${ago(new Date(note.edited).toISOString())}` : 'empty';
-      if (!$('#noteText')) { $('#list').innerHTML = notePanel(); $('#noteText').value = note.text; animateList = false; }
+      if (!$('#noteText')) { $('#list').innerHTML = notePanel(); $('#noteText').value = note.text; animateList = false; paintXfer(); }
       countNote(); noteStatus();
       return;
     }
@@ -1162,7 +1315,7 @@
   }
 
   // ---------- events ----------
-  const setSource = s => { if (s === source) return; if (s === 'notes' || source === 'notes') $('#list').innerHTML = ''; source = s; cat = 'All'; animateList = true; render(); if (s === 'notes') { notePull(); setTimeout(() => $('#noteText')?.focus(), 350); } };
+  const setSource = s => { if (s === source) return; if (s === 'notes' || source === 'notes') $('#list').innerHTML = ''; source = s; cat = 'All'; animateList = true; render(); if (s === 'notes') { notePull(); xferList(); setTimeout(() => $('#noteText')?.focus(), 350); } };
   $('#seg').addEventListener('click', e => { const b = e.target.closest('[data-src]'); if (b) setSource(b.dataset.src); });
   $('#cats').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b) { cat = b.dataset.cat; animateList = true; render(); } });
   $('#q').addEventListener('input', e => { query = e.target.value; animateList = true; render(); });
@@ -1228,15 +1381,32 @@
   $('#list').addEventListener('click', async e => {
     const b = e.target.closest('[data-nt]'); if (!b) return;
     const ta = $('#noteText'), act = b.dataset.nt;
-    if (act === 'signin') driveSignIn(notePull);
+    if (act === 'signin') driveSignIn(() => { notePull(); xferList(); });
     if (act === 'retry') notePush();
     if (act === 'copy') { try { await navigator.clipboard.writeText(note.text); toast('Note copied'); } catch { ta.select(); document.execCommand('copy'); toast('Note copied'); } }
     if (act === 'paste') { try { const t = await navigator.clipboard.readText(); const a = ta.selectionStart, z = ta.selectionEnd; ta.setRangeText(t, a, z, 'end'); noteInput(ta.value); ta.focus(); } catch { toast('Press Ctrl+V in the note to paste'); ta.focus(); } }
     if (act === 'clear' && note.text && confirm('Clear the note? You can bring it back with Undo until the next change.')) { note.prev = note.text; ta.value = ''; noteInput(''); }
     if (act === 'undo' && note.prev !== undefined) { const cur = note.text; ta.value = note.prev; noteInput(note.prev); note.prev = cur; saveNoteLocal(); noteStatus(); }
   });
+  $('#list').addEventListener('click', e => {
+    const b = e.target.closest('[data-xf]'); if (!b) return;
+    const act = b.dataset.xf, id = b.closest('[data-fid]')?.dataset.fid;
+    if (act === 'pick') $('#xferIn').click();
+    if (act === 'signin') driveSignIn(() => { notePull(); xferList(); });
+    if (act === 'refresh') xferList();
+    if (act === 'get') xferDownload(id);
+    if (act === 'del') xferDelete(id);
+  });
+  $('#list').addEventListener('change', e => { if (e.target.id === 'xferAuto') { xfer.auto = e.target.checked; saveXfer(); paintXfer(); } });
+  $('#xferIn').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; xferAsk(f); });
+  ['dragenter', 'dragover'].forEach(t => document.addEventListener(t, e => { if (source !== 'notes' || !e.dataTransfer?.types?.includes('Files')) return; e.preventDefault(); $('#xferDrop')?.classList.add('on'); }));
+  ['dragleave', 'drop'].forEach(t => document.addEventListener(t, e => { if (t === 'dragleave' && e.relatedTarget) return; $('#xferDrop')?.classList.remove('on'); }));
+  document.addEventListener('drop', e => { if (source !== 'notes' || !e.dataTransfer?.files?.length) return; e.preventDefault(); xferAsk([...e.dataTransfer.files]); });
+  $('#xfOk').addEventListener('change', e => { $('#xfGo').disabled = !e.target.checked; });
+  $('#xfCancel').onclick = () => $('#dlgXfer').close();
+  $('#xfGo').onclick = () => { $('#dlgXfer').close(); const f = xferPending; xferPending = []; xferUpload(f); };
   // coming back to this tab or window: fetch the latest note from Drive
-  const refreshNote = () => { if (source === 'notes' && document.visibilityState === 'visible') notePull(); };
+  const refreshNote = () => { if (source === 'notes' && document.visibilityState === 'visible') { notePull(); if (!xferBusy.size) xferList(); } };
   document.addEventListener('visibilitychange', refreshNote); addEventListener('focus', refreshNote);
   addEventListener('resize', placePill);
   if (document.fonts) document.fonts.ready.then(placePill);
