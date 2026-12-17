@@ -35,6 +35,7 @@
     --eio: cubic-bezier(.83,0,.17,1);      /* ease-in-out quint */
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
   html { color-scheme: dark; background: var(--page); }
   body { min-height: 100vh; font: 400 14px/1.45 var(--sans); color: var(--ink); background: var(--ground) fixed, var(--page);
     -webkit-font-smoothing: antialiased; }
@@ -169,6 +170,20 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   .thumbframe { position: fixed; right: 0; bottom: 0; width: 1280px; height: 800px; border: 0; transform: scale(.02); transform-origin: 100% 100%; opacity: .01; pointer-events: none; z-index: 0; }
 
+  /* notes */
+  .note { border-radius: 32px; padding: 18px 18px 14px; display: grid; gap: 12px; }
+  .note-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 4px; }
+  .note-st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-55); margin-left: 6px; }
+  .note-st .lnk { height: 24px; padding: 0 9px; }
+  .lnk.on { background: var(--lime); color: var(--screen); }
+  .note-head .sp { flex: 1; }
+  #noteText { width: 100%; min-height: 58vh; resize: vertical; border: 0; outline: 0; border-radius: 22px; padding: 18px 20px;
+    background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); color: var(--ink); caret-color: var(--lime);
+    font: 400 15px/1.6 var(--mono); tab-size: 4; }
+  #noteText:focus { box-shadow: inset 0 0 0 1px rgba(227,243,90,.4); }
+  #noteText::placeholder { color: var(--ink-35); font-family: var(--sans); }
+  .note-foot { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--ink-40); padding: 0 6px; }
+
   /* list */
   .sec { display: flex; align-items: baseline; gap: 10px; margin: 24px 4px 12px; }
   .sec .n { font: 400 12px var(--mono); color: var(--ink-35); }
@@ -258,7 +273,7 @@
 </head>
 <body>
 <!-- app version: bump with every release -->
-<div id="appVersion" aria-label="Version">v10</div>
+<div id="appVersion" aria-label="Version">v11</div>
 <div class="fog"></div>
 <canvas id="grain" width="480" height="270" aria-hidden="true"></canvas>
 
@@ -327,7 +342,7 @@
     </aside>
 
     <main>
-      <div class="search gls">
+      <div class="search gls" id="searchBox">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <input id="q" type="search" placeholder="Apps, artifacts, files" aria-label="Search" autocomplete="off">
         <span class="kbd hide-sm">/</span>
@@ -379,7 +394,7 @@
   const CACHE_KEY = 'fz-launchpad-gh-cache-v1';
   const CACHE_MS = 60 * 60 * 1000;
   const SELF_REPO = 'fz-launchpad';
-  const SOURCES = [{ id: 'all', label: 'All' }, { id: 'github', label: 'GitHub' }, { id: 'claude', label: 'Claude' }, { id: 'html', label: 'HTML' }];
+  const SOURCES = [{ id: 'all', label: 'All' }, { id: 'github', label: 'GitHub' }, { id: 'claude', label: 'Claude' }, { id: 'html', label: 'HTML' }, { id: 'notes', label: 'Notes' }];
   const ICON = {
     arrow: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M7 7h10v10"/></svg>',
     star: f => `<svg width="15" height="15" viewBox="0 0 24 24" fill="${f ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>`,
@@ -420,7 +435,8 @@
   let stored = []; // HTML files copied into this browser: { key, name, modified, size }
   // Google Drive: one folder, read-only, signed in with Google (token kept for this browser session only)
   const GDRIVE_CLIENT_ID = '589535378513-edin4den321m1cq6od3lt70p0innrj4d.apps.googleusercontent.com';
-  const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+  // read all of Drive (HTML folder) + create/edit only the files this app makes (the Notes file)
+  const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
   const GDRIVE_KEY = 'fz-launchpad-gdrive-v1';
   let drive = Object.assign({ folderId: '', folderName: '', files: [], state: 'off', token: '', exp: 0 }, store.get(GDRIVE_KEY, {}), { files: [], state: 'off' });
   const MAX_FOLDERS = 5;
@@ -457,7 +473,8 @@
   // ---------- load ----------
   async function loadConfig() {
     try {
-      const r = await fetch('links.json', { cache: 'no-cache' });
+      const base = /^https?:/.test(location.protocol) ? '' : 'https://faizalmansur2.github.io/fz-launchpad/';
+      const r = await fetch(base + 'links.json', { cache: 'no-cache' });
       if (!r.ok) throw new Error(r.status);
       config = Object.assign(config, await r.json());
       $('#updated').textContent = config.updated ? `links.json · ${config.updated}` : '';
@@ -629,6 +646,107 @@
       URL.revokeObjectURL(img.src); res(c.toDataURL('image/jpeg', 0.82)); }; img.onerror = rej; img.src = URL.createObjectURL(file); });
   }
 
+
+  // ---------- Notes: one scratch note kept in Google Drive ("FZ Launchpad Note.txt"), copy kept on this computer ----------
+  const NOTE_KEY = 'fz-launchpad-note-v1', NOTE_FILE = 'FZ Launchpad Note.txt';
+  let note = Object.assign({ text: '', edited: 0, synced: 0, remoteId: '', remoteTime: 0, dirty: false, prev: '' }, store.get(NOTE_KEY, {}));
+  let noteState = 'local'; // local | signin | saving | saved | error
+  let noteTimer = 0;
+  const saveNoteLocal = () => store.set(NOTE_KEY, note);
+  const haveToken = () => drive.token && drive.exp > Date.now() + 30000;
+  async function gsend(url, opts) {
+    if (!haveToken()) throw new Error('signin');
+    const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + drive.token } });
+    if (r.status === 401 || r.status === 403) { if (r.status === 401) drive.token = ''; throw new Error('signin'); }
+    if (!r.ok) throw new Error('Google Drive returned ' + r.status);
+    return r;
+  }
+  async function findNoteFile() {
+    if (note.remoteId) {
+      try { const m = await (await gapi(`files/${note.remoteId}?fields=id,modifiedTime,trashed`)).json(); if (!m.trashed) return m; } catch (e) { if (e.message === 'signin') throw e; }
+    }
+    const q = encodeURIComponent(`name = '${NOTE_FILE}' and trashed = false and 'me' in owners`);
+    const d = await (await gapi(`files?q=${q}&fields=files(id,modifiedTime)&orderBy=modifiedTime desc&pageSize=1`)).json();
+    return (d.files || [])[0] || null;
+  }
+  // pull: take the Drive copy when it is newer and nothing typed here is waiting to go up
+  async function notePull() {
+    if (!haveToken()) { noteState = 'signin'; noteStatus(); return; }
+    try {
+      const f = await findNoteFile();
+      if (!f) { if (note.text) notePush(); else { noteState = 'saved'; noteStatus(); } return; }
+      note.remoteId = f.id; const t = Date.parse(f.modifiedTime) || 0;
+      if (t > note.remoteTime + 1000) {
+        const text = await (await gapi(`files/${f.id}?alt=media`)).text();
+        if (note.dirty && text !== note.text) { // both changed: newest wins, the other is kept for Undo
+          if (t > note.edited) { note.prev = note.text; note.text = text; note.dirty = false; toast('Newer note from another computer loaded · Undo in Notes'); }
+          else { note.prev = text; }
+        } else if (!note.dirty) { if (text !== note.text) { note.prev = note.text; note.text = text; } }
+        note.remoteTime = t; saveNoteLocal(); paintNote(true);
+      }
+      if (note.dirty) notePush(); else { noteState = 'saved'; noteStatus(); }
+    } catch (e) { noteState = e.message === 'signin' ? 'signin' : 'error'; noteStatus(); }
+  }
+  async function notePush() {
+    if (!haveToken()) { noteState = 'signin'; noteStatus(); return; }
+    noteState = 'saving'; noteStatus();
+    const sending = note.text;
+    try {
+      let r;
+      if (note.remoteId) r = await gsend(`https://www.googleapis.com/upload/drive/v3/files/${note.remoteId}?uploadType=media&fields=id,modifiedTime`, { method: 'PATCH', headers: { 'Content-Type': 'text/plain; charset=UTF-8' }, body: sending });
+      else {
+        const fd = new FormData();
+        fd.append('metadata', new Blob([JSON.stringify({ name: NOTE_FILE, mimeType: 'text/plain' })], { type: 'application/json' }));
+        fd.append('file', new Blob([sending], { type: 'text/plain' }));
+        r = await gsend('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime', { method: 'POST', body: fd });
+      }
+      const m = await r.json(); note.remoteId = m.id; note.remoteTime = Date.parse(m.modifiedTime) || Date.now(); note.synced = Date.now();
+      if (note.text === sending) note.dirty = false;
+      saveNoteLocal(); noteState = note.dirty ? 'saving' : 'saved'; noteStatus();
+      if (note.dirty) { clearTimeout(noteTimer); noteTimer = setTimeout(notePush, 800); }
+    } catch (e) {
+      if (e.message === 'signin') { note.remoteId = note.remoteId; noteState = 'signin'; } else noteState = 'error';
+      noteStatus();
+    }
+  }
+  function noteInput(text) {
+    note.text = text; note.edited = Date.now(); note.dirty = true; saveNoteLocal();
+    countNote(); clearTimeout(noteTimer);
+    if (haveToken()) { noteState = 'saving'; noteStatus(); noteTimer = setTimeout(notePush, 1200); } else { noteState = 'signin'; noteStatus(); }
+  }
+  function noteStatus() {
+    const el = $('#noteStatus'); if (!el) return;
+    const t = note.synced ? new Date(note.synced).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+    el.innerHTML = {
+      saving: '<i class="dot" style="background:var(--amber)"></i>Saving to Google Drive…',
+      saved: `<i class="dot" style="background:var(--lime)"></i>Saved to Google Drive${t ? ' · ' + t : ''}`,
+      error: '<i class="dot" style="background:var(--danger)"></i>Could not reach Google Drive · kept on this computer <button class="lnk" data-nt="retry">Retry</button>',
+      signin: `<i class="dot" style="background:var(--ink-35)"></i>${note.dirty ? 'Saved on this computer only' : 'On this computer'} · <button class="lnk on" data-nt="signin">Sign in to sync</button>`,
+      local: '<i class="dot" style="background:var(--ink-35)"></i>On this computer',
+    }[noteState];
+    const u = $('#noteUndo'); if (u) u.hidden = !note.prev;
+  }
+  function countNote() {
+    const w = (note.text.trim().match(/\S+/g) || []).length;
+    const c = $('#noteCount'); if (c) c.textContent = `${note.text.length.toLocaleString()} characters · ${w.toLocaleString()} words`;
+    if (source === 'notes') { rollTotal(w, w === 1 ? 'word' : 'words'); $('#chip').textContent = note.text ? (note.edited ? `edited ${ago(new Date(note.edited).toISOString())}` : 'saved') : 'empty'; }
+  }
+  function paintNote(fromRemote) {
+    const ta = $('#noteText'); if (!ta) return;
+    if (fromRemote && document.activeElement === ta && ta.value === note.text) return;
+    if (ta.value !== note.text) { const p = ta.selectionStart; ta.value = note.text; try { ta.setSelectionRange(p, p); } catch {} }
+    countNote(); noteStatus();
+  }
+  function notePanel() {
+    return `<section class="note gls rise">
+      <div class="note-head"><span class="cap">Note</span><span class="note-st" id="noteStatus"></span><span class="sp"></span>
+        <button class="lnk" data-nt="undo" id="noteUndo" hidden title="Bring back the version before the last change from another computer">Undo sync</button>
+        <button class="lnk" data-nt="paste">Paste</button><button class="lnk" data-nt="copy">Copy all</button><button class="lnk" data-nt="clear">Clear</button></div>
+      <textarea id="noteText" spellcheck="false" placeholder="Type or paste anything here: links, part numbers, a message to finish later… It follows you to any computer or phone where you open the Launchpad and sign in to Google."></textarea>
+      <div class="note-foot"><span id="noteCount"></span><span>Saved as “${NOTE_FILE}” in your Google Drive</span></div>
+    </section>`;
+  }
+
   // ---------- Google Drive ----------
   const saveDrive = () => store.set(GDRIVE_KEY, { folderId: drive.folderId, folderName: drive.folderName });
   let gisLoading = null, tokenClient = null;
@@ -655,6 +773,7 @@
         drive.token = r.access_token; drive.exp = Date.now() + (r.expires_in || 3600) * 1000;
         try { sessionStorage.setItem(GDRIVE_KEY + '-token', JSON.stringify({ token: drive.token, exp: drive.exp })); } catch {}
         then ? then() : driveScan();
+        if (source === 'notes' || note.dirty) notePull();
       };
       tokenClient.requestAccessToken({ prompt: '' });
     } catch (e) { setStatus(e.message, true); }
@@ -819,6 +938,16 @@
     seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.src === source));
     placePill();
 
+    // Notes: its own panel; the rest of the page stays as it is
+    const isNotes = source === 'notes';
+    $('#searchBox').hidden = isNotes; $('#latest').hidden = isNotes; $('#cats').parentElement.hidden = isNotes;
+    if (isNotes) {
+      $('#totalLabel').textContent = 'My note';
+      $('#chip').textContent = note.edited ? `edited ${ago(new Date(note.edited).toISOString())}` : 'empty';
+      if (!$('#noteText')) { $('#list').innerHTML = notePanel(); $('#noteText').value = note.text; animateList = false; }
+      countNote(); noteStatus();
+      return;
+    }
     // the rolling total
     $('#totalLabel').textContent = { all: "Everything I've built", github: 'On GitHub', claude: 'Claude artifacts', html: 'HTML files' }[source];
     rollTotal(inSource.length, { all: 'items', github: 'repos', claude: 'artifacts', html: 'files' }[source]);
@@ -1033,7 +1162,7 @@
   }
 
   // ---------- events ----------
-  const setSource = s => { if (s === source) return; source = s; cat = 'All'; animateList = true; render(); };
+  const setSource = s => { if (s === source) return; if (s === 'notes' || source === 'notes') $('#list').innerHTML = ''; source = s; cat = 'All'; animateList = true; render(); if (s === 'notes') { notePull(); setTimeout(() => $('#noteText')?.focus(), 350); } };
   $('#seg').addEventListener('click', e => { const b = e.target.closest('[data-src]'); if (b) setSource(b.dataset.src); });
   $('#cats').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b) { cat = b.dataset.cat; animateList = true; render(); } });
   $('#q').addEventListener('input', e => { query = e.target.value; animateList = true; render(); });
@@ -1065,7 +1194,7 @@
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || $('#dlg').open || e.ctrlKey || e.metaKey || e.altKey;
     if (typing) return;
     if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
-    if (/^[1-4]$/.test(e.key)) setSource(SOURCES[+e.key - 1].id);
+    if (/^[1-5]$/.test(e.key)) setSource(SOURCES[+e.key - 1].id);
     if (e.key === 'n' || e.key === 'N') { e.preventDefault(); openDialog(null); }
   });
   const menuBtn = $('#menuBtn'), menuPop = $('#menuPop');
@@ -1095,6 +1224,20 @@
     drive.folderId = b.dataset.gid; drive.folderName = b.dataset.gname; saveDrive(); $('#dlgDrive').close();
     source = 'html'; cat = 'All'; animateList = true; driveScan().then(() => toast(`${drive.files.length} HTML file${drive.files.length === 1 ? '' : 's'} in ${drive.folderName}`));
   });
+  $('#list').addEventListener('input', e => { if (e.target.id === 'noteText') noteInput(e.target.value); });
+  $('#list').addEventListener('click', async e => {
+    const b = e.target.closest('[data-nt]'); if (!b) return;
+    const ta = $('#noteText'), act = b.dataset.nt;
+    if (act === 'signin') driveSignIn(notePull);
+    if (act === 'retry') notePush();
+    if (act === 'copy') { try { await navigator.clipboard.writeText(note.text); toast('Note copied'); } catch { ta.select(); document.execCommand('copy'); toast('Note copied'); } }
+    if (act === 'paste') { try { const t = await navigator.clipboard.readText(); const a = ta.selectionStart, z = ta.selectionEnd; ta.setRangeText(t, a, z, 'end'); noteInput(ta.value); ta.focus(); } catch { toast('Press Ctrl+V in the note to paste'); ta.focus(); } }
+    if (act === 'clear' && note.text && confirm('Clear the note? You can bring it back with Undo until the next change.')) { note.prev = note.text; ta.value = ''; noteInput(''); }
+    if (act === 'undo' && note.prev !== undefined) { const cur = note.text; ta.value = note.prev; noteInput(note.prev); note.prev = cur; saveNoteLocal(); noteStatus(); }
+  });
+  // coming back to this tab or window: fetch the latest note from Drive
+  const refreshNote = () => { if (source === 'notes' && document.visibilityState === 'visible') notePull(); };
+  document.addEventListener('visibilitychange', refreshNote); addEventListener('focus', refreshNote);
   addEventListener('resize', placePill);
   if (document.fonts) document.fonts.ready.then(placePill);
 
